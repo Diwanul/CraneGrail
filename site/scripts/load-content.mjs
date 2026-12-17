@@ -47,7 +47,7 @@ export const DEFAULTS = {
 	categories: null,
 	/** 「置顶」分类里的文章 slug，按这里的顺序排 */
 	pinned: [],
-	/** About 卷首头像下方的一排图标链接：[{ label, href, icon? }]。icon 不写按网址猜（github / x / bilibili / zhihu / weibo / steam / youtube / rss / email / link） */
+	/** About 卷首头像下方的一排图标链接：[{ label, href, icon? }]。icon 不写按网址猜（github / x / bilibili / zhihu / weibo / steam / youtube / instagram / netease / rss / email / link） */
 	links: [],
 	/**
 	 * About 卷首（文章 frontmatter 写 layout: about 时）：两侧名字上方竖着一串称号，下方一句座右铭。
@@ -76,7 +76,7 @@ export const DEFAULTS = {
 	/** 主页最下方的版权行。null = 「© 年份 作者」；"" = 不显示 */
 	copyright: null,
 	cover: {
-		/** [{ image, text, source? }]。空 = 不要封面，直接进主页 */
+		/** [{ image, text, source?, zoom? }]。空 = 不要封面，直接进主页 */
 		slides: [],
 		/** 每张停留多久（毫秒） */
 		interval: 7000,
@@ -91,10 +91,8 @@ export const DEFAULTS = {
 		avatarSize: 56,
 		/** 文章卡片的最大宽度；实际宽度还受两侧留白限制 */
 		blockWidth: 1040,
-		/** 卡片高度 = 左边那张图的高度；图是横的 16:9（宽:高 = blockImageRatio） */
-		blockHeight: 176,
-		blockImageRatio: 1.7778,
-		blockGap: 30,
+		blockHeight: 152,
+		blockGap: 26,
 		activeScale: 1.06,
 		railWidth: 2,
 		categoryWidth: 196,
@@ -140,6 +138,8 @@ function guessIcon(href) {
 		['weibo', /weibo\.(com|cn)/],
 		['steam', /steam(community|powered)\.com/],
 		['youtube', /youtube\.com|youtu\.be/],
+		['instagram', /instagram\.com|instagr\.am/],
+		['netease', /music\.163\.com|163cn\.tv/],
 		['rss', /rss|atom|\.xml($|\?)/],
 	])
 		if (re.test(h)) return k;
@@ -198,26 +198,24 @@ export function loc(v, def = '') {
 }
 
 /**
- * 台词 → { body: {zh,en}, source: {zh,en} }。
- * text 可以是一段文字，也可以是 [正文, 出处]；每一段、或者整个 text 都可以写成 { zh, en }。
- * 也可以把出处单独写在 source 里。
+ * 台词 → { body: {zh,en}, source: {work: {zh,en}, character: {zh,en}} }。
+ * text 可以是一段文字，也可以是 [正文, 作品, 角色]；每一段、或者整个 text 都可以写成 { zh, en }。
+ * 也可以把出处单独写在 source: { work, character } 里。
  */
 function line(text, source) {
-	const split = (x) => (Array.isArray(x) ? [x[0], x[1]] : [x, undefined]);
-	let body;
-	let src;
-	if (isLoc(text)) {
-		const zh = has(text.zh) ? split(text.zh) : [];
-		const en = has(text.en) ? split(text.en) : [];
-		body = loc({ zh: zh[0], en: en[0] });
-		src = loc({ zh: zh[1], en: en[1] });
-	} else {
-		const [b, s] = split(text);
-		body = loc(b);
-		src = loc(s);
+	const split = (value) => (Array.isArray(value) ? value : [value]);
+	const part = (index) => isLoc(text)
+		? loc({ zh: split(text.zh)[index], en: split(text.en)[index] })
+		: loc(split(text)[index]);
+	const body = part(0);
+	let work = part(1);
+	let character = part(2);
+	if (has(source)) {
+		const structured = isObj(source) && !isLoc(source);
+		work = loc(structured ? source.work : source);
+		character = loc(structured ? source.character : undefined);
 	}
-	if (has(source)) src = loc(source);
-	return { body, source: src };
+	return { body, source: { work, character } };
 }
 
 const warnings = [];
@@ -259,7 +257,8 @@ function normalize(cfg, contentDir) {
 	num(L, 'avatarSize', D.avatarSize, 20, 160);
 	num(L, 'blockWidth', D.blockWidth, 240, 1600);
 	num(L, 'blockHeight', D.blockHeight, 48, 400);
-	num(L, 'blockImageRatio', D.blockImageRatio, 0, 4);
+	// 忽略旧版 site.json 里的文章缩略图设置，避免写入生成的 SiteConfig。
+	delete L.blockImageRatio;
 	num(L, 'blockGap', D.blockGap, 0, 80);
 	num(L, 'activeScale', D.activeScale, 1, 1.5);
 	num(L, 'railWidth', D.railWidth, 0, 12);
@@ -303,9 +302,17 @@ function normalize(cfg, contentDir) {
 	cfg.searchCategory = search;
 
 	cfg.pinned = Array.isArray(cfg.pinned) ? cfg.pinned.filter((s) => typeof s === 'string') : [];
-	cfg.links = Array.isArray(cfg.links)
-		? cfg.links.filter((l) => isObj(l) && l.href).map((l) => ({ label: loc(l.label, String(l.href)), href: String(l.href), icon: typeof l.icon === 'string' && l.icon ? l.icon : guessIcon(l.href) }))
-		: [];
+	// 空地址只在配置里占位，不生成链接、图标或动画位置。
+	const trimText = (value) => typeof value === 'string' ? value.trim() : '';
+	const links = Array.isArray(cfg.links) ? cfg.links : [];
+	cfg.links = links.flatMap((link) => {
+		const href = trimText(link?.href);
+		if (!href) return [];
+		return [{ label: loc(link.label, href), href, icon: trimText(link.icon) || guessIcon(href) }];
+	});
+	const user = trimText(cfg.email?.user);
+	const domain = trimText(cfg.email?.domain);
+	cfg.email = user && domain ? { user, domain } : null;
 	const side = (v, motto) => ({
 		titles: Array.isArray(v?.titles) ? v.titles.filter(has).map((x) => loc(x)) : has(v?.titles) ? [loc(v.titles)] : [],
 		motto: has(v?.motto) ? loc(v.motto) : motto,
@@ -318,9 +325,11 @@ function normalize(cfg, contentDir) {
 	num(F, 'bodySize', DEFAULTS.fonts.bodySize, 10, 40);
 	num(F, 'lineSize', DEFAULTS.fonts.lineSize, 10, 60);
 	num(F, 'categorySize', DEFAULTS.fonts.categorySize, 10, 60);
-	cfg.email = isObj(cfg.email) && cfg.email.user && cfg.email.domain ? { user: String(cfg.email.user), domain: String(cfg.email.domain) } : null;
 	cfg.cover.slides = Array.isArray(cfg.cover.slides)
-		? cfg.cover.slides.filter((s) => isObj(s) && s.image).map((s) => ({ image: String(s.image), ...line(s.text, s.source) }))
+		? cfg.cover.slides.filter((s) => isObj(s) && s.image).map((s) => {
+				num(s, 'zoom', 1, 1, 3);
+				return { image: String(s.image), zoom: s.zoom, ...line(s.text, s.source) };
+			})
 		: [];
 	delete cfg.clock; // 时钟已经换成了语言切换
 
@@ -392,6 +401,7 @@ function syncDir(src, dst) {
 // ---------- 主流程 ----------
 
 export function loadContent() {
+	warnings.length = 0;
 	const { dir, isExample } = resolveContentDir();
 	const file = path.join(dir, 'site.json');
 	let user = {};

@@ -33,6 +33,8 @@ function inlineBodies(html, tag) {
 	const out = [];
 	for (const [, attrs, body] of html.matchAll(re)) {
 		if (/\ssrc\s*=/i.test(attrs)) continue;
+		// 启动数据是纯 JSON。每个页面的 open 不同，把它当脚本会让响应头随文章数增长。
+		if (tag === 'script' && /\stype\s*=\s*["']application\/json["']/i.test(attrs)) continue;
 		if (!body.trim()) continue;
 		out.push(body);
 	}
@@ -75,7 +77,7 @@ const csp = [
 ].join('; ');
 
 const config = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
-config.globalHeaders = { 'Content-Security-Policy': csp, ...config.globalHeaders };
+config.globalHeaders = { ...config.globalHeaders, 'Content-Security-Policy': csp };
 fs.writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
 
 console.log(

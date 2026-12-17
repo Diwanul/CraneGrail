@@ -15,9 +15,11 @@ export interface Category {
 export interface Slide {
 	/** 相对内容目录，必须在 assets/ 下 */
 	image: string;
+	/** 等比铺满后额外放大的倍数，用于裁去截图自带的黑边 */
+	zoom: number;
 	body: Loc;
-	/** 出处；两种语言都是空字符串 = 没有出处 */
-	source: Loc;
+	/** 出处；作品与角色均为空字符串 = 没有出处 */
+	source: { work: Loc; character: Loc };
 }
 
 export interface AboutSide {
@@ -67,8 +69,6 @@ export interface SiteConfig {
 		avatarSize: number;
 		blockWidth: number;
 		blockHeight: number;
-		/** 图片宽/高。0 = 不显示图片 */
-		blockImageRatio: number;
 		blockGap: number;
 		activeScale: number;
 		railWidth: number;

@@ -9,20 +9,21 @@
 // 系统开了「减少动态效果」则一律为 0。run() 收的是已经换算好的毫秒数。
 
 import type { Lang } from '../i18n';
+import type { Slide } from '../../lib/config-types';
+import { UI } from '../../lib/ui';
 
 export type { Lang };
 export type Loc = Record<Lang, string>;
-export type SearchItem = { slug: string; title: string; desc: string; cat: string };
 export type Boot = {
-	slides: { src: string; body: Loc; source: Loc }[];
+	slides: (Omit<Slide, 'image'> & { src: string; srcset?: string; sizes?: string })[];
 	interval: number;
 	coverSpeed: number;
 	dim: number;
 	speed: number;
 	lang: Lang;
 	startCat: number;
-	search: SearchItem[];
-	ui: { noResult: Loc };
+	indexURL: string;
+	ui: { noResult: Loc; empty: Loc };
 	/** 邮箱拆成两半，运行时才拼（About 页的联系方式） */
 	email: { user: string; domain: string } | null;
 	/** 文章页：预先打开的文章 slug（主页为 null） */
@@ -41,8 +42,10 @@ export const $ = <T extends Element = HTMLElement>(sel: string, p: ParentNode = 
 export const $$ = <T extends Element = HTMLElement>(sel: string, p: ParentNode = document) => [...p.querySelectorAll<T>(sel)];
 /** 设计稿 1px 在当前屏幕上是多少像素（--u，见 tokens.css）。笔画粗细、花纹尺度都乘它 */
 export const U = () => parseFloat(getComputedStyle(root).getPropertyValue('--u')) || 1;
-export const cssPx = (name: string, fallback: number, el: Element = root) =>
-	parseFloat(getComputedStyle(el).getPropertyValue(name)) || fallback;
+export const cssPx = (name: string, fallback: number, el: Element = root) => {
+	const value = parseFloat(getComputedStyle(el).getPropertyValue(name));
+	return Number.isFinite(value) ? value : fallback;
+};
 export const cssNum = (name: string, fallback: number, el: Element = root) =>
 	Number(getComputedStyle(el).getPropertyValue(name)) || fallback;
 
@@ -100,16 +103,22 @@ export const S = {
 	catI: boot.startCat + 1,
 	/** 正在显示文章的那一列 */
 	shownI: boot.startCat + 1,
+	entering: false,
+	query: '',
 	slideI: 0,
-	selBy: {} as Record<string, number>,
+	selBy: Object.create(null) as Record<string, number>,
 };
 
 export function setStage(s: Stage) {
 	S.stage = s;
 	root.dataset.stage = s;
+	cover.inert = s !== 'cover' || !boot.slides.length;
+	avatarBtn.tabIndex = s === 'home' ? 0 : -1;
+	avatarBtn.setAttribute('aria-label', (s === 'cover' ? UI.enterHome : UI.about)[S.lang]);
 }
 
-/** 跨模块回调，避免循环依赖：由 home.ts 填进去 */
-export const hooks = {
-	save: () => {},
-};
+export const ident = $('#ident');
+export const cover = $('#cover');
+export const avatarBtn = $<HTMLButtonElement>('#avatar-btn');
+export const home = $('#home');
+export const catsEl = $('#cats');

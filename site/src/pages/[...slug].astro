@@ -4,7 +4,8 @@
 import { render } from 'astro:content';
 import ArticleBody from '../components/ArticleBody.astro';
 import HomePage from '../layouts/HomePage.astro';
-import { ABOUT, getSortedPosts, type Post } from '../lib/posts';
+import { ABOUT } from '../lib/post-rules';
+import { getSortedPosts, type Post } from '../lib/posts';
 import { t } from '../lib/site';
 import { tr, UI } from '../lib/ui';
 
@@ -21,10 +22,10 @@ const d = post?.data;
 const title = d?.title ?? t(UI.about);
 ---
 
-<HomePage open={{ slug: post?.id ?? ABOUT, title, description: d?.description, image: d?.heroImage }}>
+<HomePage open={{ slug: post?.id ?? ABOUT, title, description: d?.description }}>
 	{
 		d && Content ? (
-			<ArticleBody slug={post!.id} title={d.title} description={d.description} pubDate={d.pubDate} updatedDate={d.updatedDate} heroImage={d.heroImage} category={d.category} layout={d.layout}>
+			<ArticleBody slug={post!.id} title={d.title} pubDate={d.pubDate} updatedDate={d.updatedDate} category={d.category} layout={d.layout}>
 				<Content />
 			</ArticleBody>
 		) : (

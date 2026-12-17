@@ -26,21 +26,23 @@
 | `favicon` | 无 → 内置图标 | 浏览器标签页图标 |
 | `categories` | 无 → 置顶、最新 + 文章里出现过的分类 + 其他 | `[{ "id", "label", "icon"? }]`，按顺序排在主页底部。`icon` 可以是 `assets/` 下的图片，也可以是内置图标名（`pinned` `latest` `other` `search` `game` `thoughts` `life` `books` `film` `music` `code` `travel` `generic`）；不写时按 `id` 找同名内置图标，找不到用 `generic`。见下面的「特殊分类」 |
 | `pinned` | `[]` | 文章 slug 列表，按这个顺序组成「置顶」分类，并在「最新」里带「置顶」标记 |
-| `links` | `[]` | `[{ "label", "href", "icon"? }]`。主页不显示，在 About 卷首头像下方排成一排图标（`email` 也会排进去）。`icon` 是内置图标名（`github` `x` `bilibili` `zhihu` `weibo` `steam` `youtube` `rss` `email` `link`）或 `assets/` 下的图片；不写按网址猜 |
+| `links` | `[]` | `[{ "label", "href", "icon"? }]`。主页不显示，在 About 卷首头像下方排成一排图标（`email` 也会排进去）。只显示配置了非空 `href` 的条目，未配置、空字符串或只有空格都不显示。`icon` 是内置图标名（`github` `x` `bilibili` `zhihu` `weibo` `steam` `youtube` `instagram`（也可写 `ins`）`netease`（网易云音乐）`rss` `email` `link`）或 `assets/` 下的图片；不写按网址猜。内置图标统一使用单色、圆头细线稿 |
 | `about` | 都空 | About 卷首两侧名字的称号和座右铭：`{ "author": { "titles": [...], "motto" }, "blog": { "titles": [...], "motto" } }`。`titles` 可以是一个或一串（竖着排在名字上方，第一个在最上面），每项都可以写成 `{ "zh", "en" }`；`blog.motto` 不写用 `site.description` |
 | `copyright` | 无 → `© 年份 作者` | 主页最下方的版权行；写 `""` 不显示 |
-| `email` | 无 | `{ "user", "domain" }`。拆成两半是为了不让爬虫从源码里抓到完整地址 |
+| `email` | 无 | `{ "user", "domain" }`。两项都填了才显示邮箱图标，任一项缺失、留空或只有空格时隐藏。地址拆开存放，避免直接出现在网页源码里 |
 | `preview` | `{ "port": 4321, "host": "127.0.0.1", "open": true }` | `scripts/preview.mjs` 用；命令行 `--port` / `--host` / `--no-open` 优先 |
 | `upload` | 无 → 不能上传 | `{ "provider": "azure-swa", "resourceGroup", "staticWebApp", "environment"?: "production", "check"?: true }`，只有 `scripts/upload.mjs` 用，不会进页面。旧的 `deploy.azure` 会被自动当成它 |
 
 ### 特殊分类
 
-这几个 `id` 有固定含义，`label` 可以改，不写用内置的中英文名：
+空分类自动隐藏。加入已发布的文章后，下一次构建就会恢复显示。全站还没有内容时，「最新」保留空状态。如果只有「关于」，主页默认显示它所属的分类。
+
+下表中的 `id` 有固定含义，`label` 可以改，不写用内置的中英文名。
 
 | id | 内容 | 位置 |
 |---|---|---|
-| `pinned` | `pinned` 列出的文章 | 永远第一个；**进主页默认停在这里**。没写会自动补上 |
-| `latest` | 全部文章，按最后修改（`updatedDate`，没有就 `pubDate`）新的在上（旧配置里的 `all` 等同于它） | 没写会自动补在「置顶」后面 |
+| `pinned` | `pinned` 列出的文章 | 有已发布的置顶文章时，主页默认打开「置顶」，否则打开「最新」。没写会自动补上 |
+| `latest` | 除 `about` 外的已发布文章，按最后修改时间（`updatedDate`，没有就 `pubDate`）从新到旧排列。旧配置里的 `all` 等同于它 | 没写会自动补在「置顶」后面 |
 | `other` | 没写 `category`、或写了不存在的分类的文章 | 永远最后一个，没写会自动补上 |
 | `search` | 搜索结果，按相关度排序 | 平时不显示；搜索之后从左侧滑进最前面。写在这里只用来改名字或图标 |
 
@@ -48,12 +50,28 @@
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `slides` | `[]` → **不要封面，直接进主页** | `[{ "image", "text", "source"? }]`。`text` 是对话框里逐字出现的台词；写成两段 `["台词", "— 出处"]` 时，后一段是出处：台词全部出现后换行、右对齐，用同样的节奏出现。也可以单独写 `source`。中英两版各自可以是一段或两段：`{ "zh": ["…", "…"], "en": "…" }` |
+| `slides` | `[]` → **不要封面，直接进主页** | `[{ "image", "text", "source"? }]`。`text` 是对话框里逐字出现的台词，可以写成 `["台词", "作品", "角色"]`；每一项、或整个 `text` 都支持 `{ "zh", "en" }`。也可以让 `text` 只写台词，出处单独写成 `source: { "work", "character" }`，两个字段分别支持双语。单独写 `source` 时覆盖 `text` 中的出处 |
 | `interval` | `7000` | 每张停留毫秒数（1500–120000） |
 | `speed` | `2` | 台词与出处逐字出现的速度倍率（0.1–10），在 `motion.speed` 之上再乘一次。背景切换、对话框长出用 `motion.speed` |
+| `dim` | `0.35` | 进入主页后背景保留的亮度，0 全黑、1 不变暗 |
+
+封面按原比例填满窗口，居中裁去超出部分。浏览器按窗口大小和屏幕像素比选图，最高可用到原图。如果截图本身带黑边，可以在该张幻灯片的 `image` 旁加 `"zoom": 1.12`，填满后再放大 12%（默认 `1`，范围 1–3）。只影响显示，不修改原文件。
+
+多行台词会尽量均衡断行。窄屏上的出处字号略小，优先在作品和角色之间换行，单项超过可用宽度时允许在内部换行。
+
+出处在台词全部出现后换行、右对齐，继续逐字出现。只填写作品名和角色名，**不用手写 `- `、书名号或斜体标记**：中文版自动显示 `- 《作品》 角色`，英文版自动显示 `- 作品 角色`，其中作品名为斜体（英文界面目前关闭，格式已保留）。作品与角色都可留空；只有角色时显示 `- 角色`，两项都空则隐藏出处。
+
+```json
+{
+  "image": "assets/cover.png",
+  "text": {
+    "zh": ["那我们就总能在月球上重新集合啦，傻瓜！", "去月球", "John"],
+    "en": ["Then we can always regroup on the moon, silly!", "To the Moon", "John"]
+  }
+}
+```
 
 播放顺序随机（一轮里每张各出现一次，不会连着两次同一张）；往左总是回到上一张出现过的。
-| `dim` | `0.35` | 进入主页后背景保留的亮度，0 全黑、1 不变暗 |
 
 ## layout
 
@@ -64,9 +82,8 @@
 | `bannerHeight` | 84 | 顶栏高度 |
 | `avatarSize` | 56 | 顶栏里头像的直径 |
 | `blockWidth` | 1040 | 文章块宽度（窗口不够宽时自动收窄，左右各留出 1–2 个分类卡片宽的空白） |
-| `blockHeight` | 176 | 文章卡片高度，也就是左边图片的高度 |
-| `blockImageRatio` | 1.7778 | block 左侧图片的宽高比；**0 = 不显示图片** |
-| `blockGap` | 30 | block 之间的间距 |
+| `blockHeight` | 152 | 文章卡片高度 |
+| `blockGap` | 26 | block 之间的间距 |
 | `activeScale` | 1.04 | 选中 block 的放大倍数 |
 | `railWidth` | 2 | 标示线粗细 |
 | `categoryWidth` | 196 | 分类卡片宽度（电脑端：左边一个竖向小框，图标在左、文字在右；窄屏用固定的紧凑尺寸） |
@@ -103,11 +120,13 @@
 
 ## About
 
-About 就是 `posts/about.md` 这篇普通文章：和别的文章一样出现在主页列表、搜索和 RSS 里，按 `category` 归类；只是多一个入口——主页上点头像打开它。
+主页头像打开 `posts/about.md`，也可以直接访问 `/about/`。这篇文章按 `category` 归类，可以搜索，也可以手动置顶。它不出现在「最新」和 RSS 里。这条规则只看地址，其他写了 `layout: about` 的文章仍正常收录。
 
 它可以用专门的版式：frontmatter 写 `layout: about`，正文前多一个卷首。打开时 banner 上的头像和两侧名字飞下来、放大成卷首；随后名字上方向上淡入称号（`about.*.titles`，可以竖着一串），下方淡入座右铭（`about.*.motto`），头像背后散出一排图标链接落到头像下方（`links` + `email`）。点卷首的大头像同样回主页。剩下的内容就是 markdown 正文。不写 `layout` 就是普通文章的版式；任何文章都可以写 `layout: about`。没有 `about.md` 时，`/about/` 给一页空的 About 版式（「这里暂时还空着」）。
 
 文章页和 About 都用主页同一个外壳渲染（直接打开或刷新也一样），关闭后回到主页。
+
+浏览器通过 `localStorage` 按文章地址保存阅读位置，数据只留在本机。重新打开时优先恢复到原来的段落，段落数量改变时按全文比例定位。滚到顶部会清除该篇记录。带锚点的直达链接优先定位到指定章节。「关于」不记进度，禁用本地存储时仍可正常阅读。
 
 ## 阅读
 
@@ -138,7 +157,6 @@ title: '标题'                              # 必填
 pubDate: '2026-01-01'                     # 必填，发布日期
 description: '一句话简介'                   # block 里标题下面那行
 category: 'thoughts'                      # 对应 categories 的 id；不写归入「其他」
-heroImage: './my-post.assets/cover.jpg'   # block 左侧的图；相对这篇 md，以 ./ 开头
 updatedDate: '2026-01-05'                 # 最后修改日期；排序（新的在上）和列表上的日期都按它，不写就用 pubDate
 layout: about                             # 可选：about 版式（头像、名字、称号、座右铭、图标链接的卷首），默认 article
 draft: true                               # 不进构建

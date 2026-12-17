@@ -15,7 +15,7 @@
 
 import { InkGroup } from '../ink';
 import { $, $$, boot, cssNum, cssPx, reduce } from './core';
-import { catCorner, marker, P, place, placeCorner } from './frame';
+import { artwork, catCorner, marker, P, place, placeCorner } from './frame';
 
 export const track = $('#cats-track');
 export const cats = $$<HTMLButtonElement>('.cat', track);
@@ -40,31 +40,33 @@ let eTok: object | null = null;
 const ring = () => cats.filter((c) => !c.hidden);
 const ringIndex = (i: number) => ring().indexOf(cats[i]);
 
-const step = () => cssPx('--cat-w', 200) + cssPx('--cat-gap', 24);
-/** 当前格（左边第二格）左缘的 x，相对 .cats */
-const slot0 = () => cssPx('--rail-x', 260, track.parentElement!);
-
 function paint() {
 	const R = ring();
 	const n = R.length;
-	const s = step();
-	const x0 = slot0();
-	const W = track.parentElement!.clientWidth;
-	const ox = cssPx('--ox', 0, track.parentElement!);
+	// 先读完这一帧共用的尺寸，再逐张写样式。
+	const parent = track.parentElement!;
+	const width = cssPx('--cat-w', 196, parent);
+	const scale = cssNum('--cat-active-scale', 1.32, parent);
+	const s = width + cssPx('--cat-gap', 24, parent);
+	const grow = (scale - 1) * width + 18;
+	const x0 = cssPx('--rail-x', 260, parent);
+	const W = parent.clientWidth;
+	const ox = cssPx('--ox', 0, parent);
 	const lo = ox; // 居中栏左缘
 	const hi = W - ox; // 居中栏右缘
+	// 窄屏左侧放不下一张卡。只有两类时，把唯一的相邻分类留在右侧。
+	const pairOnRight = n === 2 && x0 - s < lo;
 	for (let k = 0; k < n; k++) {
-		// 在环上离 p 的有符号距离，取 [-1, n-1) 这一圈：左边只留一格，其余都在右边
+		// 默认左侧只留一格。两张卡在窄屏换位时，让旧卡淡出后从右侧回来。
 		let off = (((k - p) % n) + n) % n;
-		if (off >= n - 1) off -= n;
+		if (n > 1 && off >= (pairOnRight ? 1.5 : n - 1)) off -= n;
 		// 当前格（off = 0）右边固定多留放大多出来的宽度；off 在 0..1 之间按比例插进去，所以滑动是匀的
-		const grow = (cssNum('--cat-active-scale', 1.3) - 1) * cssPx('--cat-w', 168) + 18;
 		const x = x0 + off * s + grow * Math.min(1, Math.max(0, off));
 		const el = R[k];
 		// 超出居中栏：越出去越透明，完全出去就隐藏
-		const over = x < lo ? (lo - x) / s : x + s > hi ? (x + s - hi) / s : 0;
+		const over = Math.max(0, (lo - x) / s, (x + s - hi) / s, pairOnRight ? off - 1 : 0);
 		const e = R[k] === cats[hl] ? E : 0;
-		const sc = 1 + (cssNum('--cat-active-scale', 1.14) - 1) * e;
+		const sc = 1 + (scale - 1) * e;
 		el.style.transform = `translate(${x.toFixed(1)}px, calc(-50% - ${(6 * e).toFixed(2)}px)) scale(${sc.toFixed(4)})`;
 		el.style.setProperty('--e', e.toFixed(3));
 		el.style.opacity = String(Math.max(0, 1 - over * 2.2));
@@ -256,10 +258,10 @@ export function buildCatFrames() {
 			frames.delete(c);
 			continue;
 		}
-		const base = new InkGroup(place(svg, marker('tiny'), (q) => P(q.x, h / 2 + q.y)));
+		const base = new InkGroup(artwork ? artwork.tile(svg, w, h, 0, false, true) : place(svg, marker('tiny'), (q) => P(q.x, h / 2 + q.y)));
 		const a = Math.min(w * 0.36, 60);
 		const b = h * 0.3;
-		const accent = new InkGroup([
+		const accent = new InkGroup(artwork ? artwork.tile(svg, w, h, 0, true, true) : [
 			...place(svg, marker('cat'), (q) => P(q.x, h / 2 + q.y)),
 			...placeCorner(svg, catCorner(a, b), w, 0, -1, 1),
 			...placeCorner(svg, catCorner(a, b), w, h, -1, -1),

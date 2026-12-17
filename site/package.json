@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node scripts/load-content.mjs && astro dev",
     "check": "node scripts/load-content.mjs && astro check",
+    "test": "node --test tests/*.test.mjs",
+    "test:dist": "node --test tests/post-index.mjs",
     "build": "node scripts/load-content.mjs && astro build && node scripts/gen-csp.mjs",
     "preview": "astro preview",
     "astro": "astro",

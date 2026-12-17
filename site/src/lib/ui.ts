@@ -10,6 +10,7 @@ export const UI = {
 	about: { zh: '关于', en: 'About' },
 	aboutEmpty: { zh: '这里暂时还空着。', en: 'Nothing here yet.' },
 	search: { zh: '搜索', en: 'Search' },
+	closeSearch: { zh: '收起搜索', en: 'Close search' },
 	searchPlaceholder: { zh: '搜索标题、简介、分类', en: 'Search titles and descriptions' },
 	categories: { zh: '分类', en: 'Categories' },
 	empty: { zh: '这里还没有文章', en: 'Nothing here yet' },

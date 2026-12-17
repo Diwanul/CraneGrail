@@ -21,6 +21,10 @@
 html.reading .reader {
 	pointer-events: auto;
 }
+/* 焦点放在整个阅读区时，正文已经可见；保留区内链接和按钮的焦点框。 */
+.reader:focus {
+	outline: none;
+}
 /* 阅读时文章卡片列和章节行让出位置 */
 html.reading .list {
 	pointer-events: none;
@@ -39,20 +43,6 @@ html.reading .list {
 	margin-right: auto;
 	width: min(820px, calc(100vw - 2 * var(--rail-x) - 2 * var(--block-inset)));
 	text-align: center;
-}
-
-.doc-hero {
-	position: relative;
-	margin: 0 0 40px;
-	aspect-ratio: 16 / 9;
-	overflow: visible;
-}
-.doc-hero img {
-	display: block;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-	box-shadow: 0 14px 44px rgba(0, 0, 0, 0.6);
 }
 
 /* 正文：沿用 global.css 的 .prose，字体换成站点正文字体并加阴影（压在图片背景上） */
@@ -108,7 +98,7 @@ html.reading .list {
 	border-top-color: rgba(255, 255, 255, 0.2);
 }
 
-/* 装饰笔画（脚本按元素尺寸生成）：引用一个角，代码块上下两个角，封面图左上右下两个角 */
+/* 引用左上角的装饰笔画，由脚本按元素尺寸生成 */
 .deco {
 	position: absolute;
 	left: -40px;
@@ -220,10 +210,14 @@ body.article-page .rail {
 }
 
 @media (max-width: 720px) {
-	.reader-doc,
-	.reader-doc.about {
+	.reader-doc {
 		margin-left: calc(var(--rail-x) + 14px);
-		width: calc(100vw - var(--rail-x) - 28px);
+		width: calc(100vw - var(--rail-x) - 32px);
+		padding-top: 16px;
+	}
+	.reader-doc.about {
+		margin-inline: auto;
+		width: calc(100vw - 32px);
 	}
 	.toc-item {
 		display: none;
@@ -246,7 +240,7 @@ body.article-page .rail {
 	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	column-gap: 34px;
 	align-items: center;
-	/* 下方留出图标那一排（34px + 18px 间距）和底饰 */
+	/* 下方留出图标那一排（34px + 18px 间距） */
 	padding: calc(18px + var(--ah-tn, 0) * 1.6em) 0 96px;
 	margin-bottom: 56px;
 }
@@ -322,6 +316,10 @@ body.article-page .rail {
 .ah-av {
 	position: relative;
 	z-index: 1;
+	display: block;
+	padding: 0;
+	border: 0;
+	background: none;
 	width: 150px;
 	height: 150px;
 	border-radius: 50%;
@@ -378,6 +376,11 @@ svg.link-icon path {
 	stroke-width: 1.5;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+svg.link-icon path.solid {
+	fill: currentColor;
+	fill-rule: evenodd;
+	stroke: none;
 }
 .about-body .about-empty {
 	color: var(--fg-muted);
@@ -470,7 +473,11 @@ svg.link-icon path {
 /* 其余章节卡片淡去（不是隐藏：滑动换格时还要看得到它们滑过去） */
 html.reading .cat:not(.active) {
 	opacity: 0 !important;
-	transition: opacity 0.3s;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html.reading .cat:not(.active) {
+		transition: opacity 0.3s;
+	}
 }
 .read-info {
 	position: absolute;
@@ -509,6 +516,78 @@ html.reading .cat:not(.active) {
 }
 .doc-info {
 	display: none;
+}
+
+@media (max-width: 1080px) {
+	.read-info {
+		left: calc(var(--rail-x) + var(--cat-w) * var(--cat-active-scale) + 22px);
+		right: 14px;
+		flex-direction: column;
+		flex-wrap: nowrap;
+		align-items: stretch;
+		gap: 4px;
+	}
+	.read-info .info-title {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		font-size: 17px;
+		line-height: 1.25;
+	}
+	.read-info .info-meta {
+		flex-wrap: wrap;
+		gap: 0 10px;
+		font-size: 12px;
+		line-height: 1.35;
+		letter-spacing: 0;
+	}
+}
+@media (max-width: 720px) {
+	.read-info .info-title {
+		font-size: 15px;
+	}
+}
+@media (max-width: 1200px) {
+	.about-head {
+		column-gap: 10px;
+		padding: 12px 0;
+		margin-bottom: 16px;
+	}
+	.ah-center {
+		display: contents;
+	}
+	.ah-av {
+		grid-row: 1;
+		grid-column: 2;
+		width: clamp(70px, 22vw, 112px);
+		height: clamp(70px, 22vw, 112px);
+	}
+	.ah-side {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: 1fr auto 1fr;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.ah-name {
+		font-size: clamp(16px, 4.5vw, 26px);
+		letter-spacing: 0.02em;
+	}
+	.ah-title, .ah-motto {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		font-size: clamp(13px, 2vw, 16px);
+		letter-spacing: 0.02em;
+	}
+	.ah-links {
+		position: static;
+		grid-row: 2;
+		grid-column: 1 / -1;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
 }
 
 /* 脚注：文末一条细线下面，字号小一号；↩ 是「回到正文里引用它的地方」 */

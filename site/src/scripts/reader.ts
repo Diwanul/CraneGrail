@@ -6,10 +6,10 @@
 //   - 线上有一个滑动的框，框住「这一屏」对应的那一段（同样等比例缩放）；框里的小节名字提亮。
 //
 // 文章标题不再自动放在正文上面：要标题就在 markdown 里写 #，它会作为一级挂到线上。
-// 装饰：封面图左上、右下两个角；引用一个左上角。代码块不加框。
+// 装饰：引用左上角的笔画。
 
 import { InkGroup } from './ink';
-import { cardCorner, DIALOG_ORNAMENT, marker, ornament, P, place, placeCorner } from './home/frame';
+import { artwork, cardCorner, marker, P, place, placeCorner } from './home/frame';
 
 type Level = 1 | 2 | 3;
 type Section = { el: HTMLElement; level: Level; item: HTMLAnchorElement; lit: boolean };
@@ -159,7 +159,7 @@ export class Reader {
 				this.scrollTo(el, 'start');
 			});
 			this.toc.appendChild(item);
-			new InkGroup(place(svg, marker(SIZE[level]), (q) => P(x + q.x, y + q.y))).draw(1);
+			new InkGroup(artwork ? artwork.mark(svg, x, y, level === 1 ? .75 : .46) : place(svg, marker(SIZE[level]), (q) => P(x + q.x, y + q.y))).draw(1);
 			return { el, level, item, lit: false };
 		});
 		this.view = null;
@@ -188,10 +188,11 @@ export class Reader {
 
 	/** 名字可能换行变高，相邻两个挤在一起时往下推开（三角不动，只动名字） */
 	private declutter() {
+		const heights = this.sections.map((s) => s.item.offsetHeight);
 		let last = -Infinity;
-		for (const s of this.sections) {
+		for (const [i, s] of this.sections.entries()) {
 			const y = parseFloat(s.item.style.top);
-			const h = s.item.offsetHeight;
+			const h = heights[i];
 			const want = Math.max(y, last + h / 2 + 4);
 			s.item.style.top = `${want}px`;
 			last = want + h / 2;
@@ -200,28 +201,18 @@ export class Reader {
 
 	private buildDecos() {
 		for (const s of this.doc.querySelectorAll('.deco')) s.remove();
-		const add = (host: HTMLElement, fn: (svg: SVGSVGElement, w: number, h: number) => ReturnType<typeof place>) => {
+		for (const host of this.doc.querySelectorAll<HTMLElement>('.doc-body blockquote')) {
 			const w = host.offsetWidth;
 			const h = host.offsetHeight;
-			if (w < 4 || h < 4) return;
+			if (w < 4 || h < 4) continue;
 			const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 			svg.setAttribute('class', 'deco');
 			svg.setAttribute('aria-hidden', 'true');
 			svg.setAttribute('viewBox', `-40 -40 ${w + 80} ${h + 80}`);
 			host.prepend(svg);
-			new InkGroup(fn(svg, w, h)).draw(1);
-		};
-		const hero = this.doc.querySelector<HTMLElement>('.doc-hero');
-		if (hero)
-			add(hero, (svg, w, h) => [
-				...placeCorner(svg, cardCorner(Math.min(w * 0.22, 160), h * 0.3), -8, -8, 1, 1),
-				...placeCorner(svg, cardCorner(Math.min(w * 0.22, 160), h * 0.3), w + 8, h + 8, -1, -1),
-			]);
-		// About 卷首：底边中央一个和封面对话框同款的底饰，把卷首和正文隔开
-		const head = this.doc.querySelector<HTMLElement>('.about-head');
-		if (head) add(head, (svg, w, h) => place(svg, ornament({ ...DIALOG_ORNAMENT, rule: Math.min(w * 0.2, 160) }), (q) => P(w / 2 + q.x, h + q.y)));
-		for (const q of this.doc.querySelectorAll<HTMLElement>('.doc-body blockquote'))
-			add(q, (svg, w, h) => placeCorner(svg, cardCorner(Math.min(w * 0.18, 90), Math.min(h * 0.7, 60)), 0, 0, 1, 1));
+			const corner = cardCorner(Math.min(w * 0.18, 90), Math.min(h * 0.7, 60));
+			new InkGroup(artwork ? artwork.mark(svg, 0, 0, .56) : placeCorner(svg, corner, 0, 0, 1, 1)).draw(1);
+		}
 	}
 
 	private onScroll = () => {
@@ -233,17 +224,17 @@ export class Reader {
 	 * 和视口有交集就亮。
 	 */
 	private update(force = false) {
-		const H = innerHeight;
+		if (!this.view && !this.sections.length) return;
+		const viewport = this.scroller instanceof HTMLElement ? this.scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
 		const tops = this.sections.map((s) => s.el.getBoundingClientRect().top);
-		const end = (this.doc.querySelector('.doc-body') ?? this.doc).getBoundingClientRect().bottom;
-		// 滑动框：视口在正文里的范围 [−b0, −b0 + H]，按 positions() 同样的比例落到线上
+		// 标题栏、分类栏不属于可见正文，按阅读区的实际边界画进度框。
 		const body = this.doc.querySelector<HTMLElement>('.doc-body') ?? this.doc;
-		const b0 = body.getBoundingClientRect().top;
+		const { top: b0, bottom: end } = body.getBoundingClientRect();
 		const total = Math.max(1, body.scrollHeight);
 		const [top, bottom] = this.span0;
 		const clamp = (v: number) => Math.min(1, Math.max(0, v));
-		const y0 = top + clamp(-b0 / total) * (bottom - top);
-		const y1 = top + clamp((H - b0) / total) * (bottom - top);
+		const y0 = top + clamp((viewport.top - b0) / total) * (bottom - top);
+		const y1 = top + clamp((viewport.bottom - b0) / total) * (bottom - top);
 		if (this.view) {
 			this.view.style.top = `${y0}px`;
 			this.view.style.height = `${Math.max(14, y1 - y0)}px`;
@@ -255,7 +246,7 @@ export class Reader {
 			while (j < this.sections.length && this.sections[j].level > s.level) j++;
 			const a = tops[i];
 			const b = j < this.sections.length ? tops[j] : end;
-			const lit = b > 0 && a < H;
+			const lit = b > viewport.top && a < viewport.bottom;
 			if (lit === s.lit && !force) return;
 			s.lit = lit;
 			s.item.classList.toggle('on', lit);

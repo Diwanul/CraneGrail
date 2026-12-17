@@ -2,13 +2,13 @@
 // 本地预览。
 //
 //   node scripts/preview.mjs          开发模式：改文章、改 site.json、换图片，浏览器自动刷新
-//   node scripts/preview.mjs --dist   先完整构建，再预览产物（和线上完全一致，含 CSP）
+//   node scripts/preview.mjs --dist   先完整构建，再预览产物（不模拟托管平台的响应头）
 //   node scripts/preview.mjs --port 5000 --no-open
 //
 // 端口、地址、是否自动开浏览器写在内容目录 site.json 的 preview 里；命令行参数优先。
 
 import fs from 'node:fs';
-import { generateAll, resolveContentDir } from '../site/scripts/load-content.mjs';
+import { generateAll, loadContent } from '../site/scripts/load-content.mjs';
 import { die, NPM, openBrowser, run, SITE, start } from './lib.mjs';
 
 const args = process.argv.slice(2);
@@ -18,11 +18,12 @@ const opt = (n) => {
 	return i >= 0 ? args[i + 1] : undefined;
 };
 
-const { config } = await generateAll();
+const dist = flag('--dist');
+// 产物预览的 build 已经会生成内容和字体。
+const { config, contentDir } = dist ? loadContent() : await generateAll();
 const port = Number(opt('--port') ?? config.preview.port);
 const host = opt('--host') ?? config.preview.host;
 const open = flag('--no-open') ? false : flag('--open') || config.preview.open;
-const dist = flag('--dist');
 const url = `http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`;
 
 if (dist) {
@@ -34,7 +35,6 @@ if (dist) {
 // site.json 和 assets/ 的变化要自己盯：变了就重新生成，Vite 会接着热更新。
 let watcher = null;
 if (!dist) {
-	const { dir } = resolveContentDir();
 	let t = 0;
 	const regen = (file) => {
 		clearTimeout(t);
@@ -48,7 +48,7 @@ if (!dist) {
 		}, 150);
 	};
 	try {
-		watcher = fs.watch(dir, { recursive: true }, (_, f) => {
+		watcher = fs.watch(contentDir, { recursive: true }, (_, f) => {
 			if (f && (f === 'site.json' || f.startsWith('assets'))) regen(f);
 		});
 	} catch {

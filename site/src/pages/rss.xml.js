@@ -8,6 +8,7 @@ import { render } from 'astro:content';
 import sanitizeHtml from 'sanitize-html';
 import { config, t } from '../lib/site';
 import { getSortedPosts } from '../lib/posts';
+import { isArticle } from '../lib/post-rules';
 
 // 正文用容器 API 在构建期真正渲染一遍，而不是把原始 markdown 过一遍 markdown-it：
 // 后者渲染不了 MDX，也解析不了 ./post.assets/x.png 这类要经过 Astro 图片管线的相对路径。
@@ -64,6 +65,7 @@ export async function GET(context) {
 
 	const items = [];
 	for (const post of posts) {
+		if (!isArticle(post.id)) continue;
 		const { Content } = await render(post);
 		const html = await container.renderToString(Content);
 		items.push({

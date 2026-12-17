@@ -12,11 +12,11 @@
 // 缺哪个就跳过哪个，页面会回退到系统字体，不会报错。
 //
 // 中文字体有几万字、十几 MB，必须裁剪：收集 site.json、全部文章、界面文字里出现过的字符，
-// 只保留这些（再加上 ASCII 和常用标点）。字体换了或文章改了，每次构建都会重新裁。
+// 只保留这些（再加上 ASCII 和常用标点）。源字体、字符集或裁剪依赖变化时才重新裁。
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import subsetFont from 'subset-font';
 
 const ROLES = [
 	{ key: 'titleZh', family: 'Site Title ZH', test: (n) => /(yongle|永乐)/i.test(n) && /(^|[^a-z])m([^a-z]|$)|m简|m\.|_m|-m|medium/i.test(n) },
@@ -26,6 +26,7 @@ const ROLES = [
 ];
 
 const EXT = /\.(ttf|otf|woff2?|ttc)$/i;
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function walk(dir, out = []) {
 	if (!fs.existsSync(dir)) return out;
@@ -77,27 +78,52 @@ export async function buildFonts(contentDir, siteDir, cfg = {}) {
 		const f = files.find((x) => r.test(path.basename(x)));
 		if (f) found[r.key] = f;
 	}
-	fs.rmSync(outDir, { recursive: true, force: true });
+	// 缓存记录不随站点发布。输出也校验哈希，文件缺失或损坏时自动重建。
+	const cacheFile = path.join(siteDir, '.astro', 'font-subsets.json');
+	let prevCache = {};
+	try {
+		prevCache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) ?? {};
+	} catch {
+		// 首次构建或缓存不可读。
+	}
+	const cache = {};
+	const deps = digest(fs.readFileSync(path.join(siteDir, 'package-lock.json')));
 	const text = Object.keys(found).length ? charset(contentDir, siteDir) : '';
 	const urls = {};
 	for (const r of ROLES) {
 		const src = found[r.key];
-		if (!src) continue;
-		fs.mkdirSync(outDir, { recursive: true });
-		// 西文字体只留拉丁字符和数字；中文字体留全站字符
-		const keep = r.key.endsWith('Zh') ? text : text.replace(/[^ -ɏ -⁯©]/gu, '');
-		let out;
-		try {
-			out = await subsetFont(fs.readFileSync(src), keep, { targetFormat: 'woff2' });
-		} catch (e) {
-			console.warn(`  ⚠️  字体 ${path.basename(src)} 裁剪失败（${e.message}），跳过`);
+		const name = `${r.key}.woff2`;
+		const dest = path.join(outDir, name);
+		if (!src) {
+			fs.rmSync(dest, { force: true });
 			continue;
 		}
-		const name = `${r.key}.woff2`;
-		fs.mkdirSync(outDir, { recursive: true });
-		fs.writeFileSync(path.join(outDir, name), out);
-		urls[r.key] = `/site-fonts/${name}`;
-		console.log(`  字体 ${r.key}：${path.basename(src)} → ${(out.length / 1024).toFixed(0)} KB`);
+		// 西文字体只留拉丁字符和数字；中文字体留全站字符
+		const keep = r.key.endsWith('Zh') ? text : text.replace(/[^ -ɏ -⁯©]/gu, '');
+		try {
+			const source = fs.readFileSync(src);
+			const key = digest(JSON.stringify([deps, digest(source), keep, 'woff2']));
+			const old = prevCache[r.key];
+			if (old?.key === key && fs.existsSync(dest) && digest(fs.readFileSync(dest)) === old.hash) {
+				cache[r.key] = old;
+				console.log(`  字体 ${r.key}：复用 ${name}`);
+			} else {
+				const { default: subsetFont } = await import('subset-font');
+				const out = await subsetFont(source, keep, { targetFormat: 'woff2' });
+				fs.mkdirSync(outDir, { recursive: true });
+				fs.writeFileSync(dest, out);
+				cache[r.key] = { key, hash: digest(out) };
+				console.log(`  字体 ${r.key}：${path.basename(src)} → ${(out.length / 1024).toFixed(0)} KB`);
+			}
+			urls[r.key] = `/site-fonts/${name}`;
+		} catch (e) {
+			fs.rmSync(dest, { force: true });
+			console.warn(`  ⚠️  字体 ${path.basename(src)} 裁剪失败（${e.message}），跳过`);
+		}
+	}
+	if (JSON.stringify(cache) !== JSON.stringify(prevCache)) {
+		fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+		fs.writeFileSync(cacheFile, JSON.stringify(cache));
 	}
 
 	// 用 unicode-range 把两种字体拼成一个字族，同一段话里中文、西文自动用各自的字体：

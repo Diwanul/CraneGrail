@@ -23,7 +23,7 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 <link rel="alternate" type="application/rss+xml" title={t(config.site.title)} href={new URL('rss.xml', Astro.site)} />
 <link rel="canonical" href={canonicalURL} />
 
-<Font cssVariable="--font-atkinson" preload />
+<Font cssVariable="--font-atkinson" />
 
 <title>{title}</title>
 {description && <meta name="description" content={description} />}

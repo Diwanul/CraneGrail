@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// 新建一篇博文：生成 <slug>.md + <slug>.assets/ 目录，可选顺手放一张封面图，然后用 Typora 打开。
+// 新建一篇博文：生成 <slug>.md 和正文插图目录 <slug>.assets/，然后用 Typora 打开。
 // 跨平台（macOS / Windows / Linux）。
 //
 // 交互用法：   npm run new
-// 直接给参数： npm run new -- --title "标题" --slug my-post --desc "简介" --category life --cover ~/Pictures/a.jpg
+// 直接给参数： npm run new -- --title "标题" --slug my-post --desc "简介" --category life
 // 不自动打开： 加 --no-open
 
 import { spawn } from 'node:child_process';
@@ -17,7 +17,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BLOG_DIR = path.resolve(HERE, '..', '..');
 const { contentDir, config: siteConfig } = loadContent();
 const CONTENT_DIR = path.join(contentDir, 'posts');
-const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']);
 
 // ---------- 参数解析 ----------
 function parseArgs(argv) {
@@ -31,22 +30,10 @@ function parseArgs(argv) {
 			if (key === 'title') out.title = val;
 			else if (key === 'slug') out.slug = val;
 			else if (key === 'desc' || key === 'description') out.desc = val;
-			else if (key === 'cover') out.cover = val;
 			else if (key === 'category') out.category = val;
 		} else if (!out.title) out.title = a; // 位置参数当标题
 	}
 	return out;
-}
-
-// 终端里拖进来的路径会带引号或反斜杠转义的空格，清一下
-function cleanPath(s) {
-	let v = (s ?? '').trim();
-	if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-		v = v.slice(1, -1);
-	}
-	v = v.replace(/\\(.)/g, '$1');
-	if (v.startsWith('~')) v = path.join(process.env.HOME || process.env.USERPROFILE || '', v.slice(1));
-	return v.trim();
 }
 
 // 标题 → slug。中文/非 ASCII 会被去掉，所以拿不到有效 slug 时要另外问。
@@ -129,31 +116,13 @@ try {
 
 	const desc = args.desc ?? (await ask('简介（主页 block 里标题下面那行）'));
 
-	// 分类：列出 site.json 里的可选值，直接回车跳过（只出现在「全部」里）
-	const cats = siteConfig.categories.filter((c) => c.id !== 'all');
+	// 置顶和最新由站点管理，留空归入「其他」。
+	const cats = siteConfig.categories.filter((c) => !['pinned', 'latest', 'other'].includes(c.id));
 	let category = args.category ?? '';
 	if (interactive && args.category === undefined && cats.length > 0) {
-		console.log('  分类：' + cats.map((c, i) => `${i + 1}) ${c.label}`).join('  '));
+		console.log('  分类：' + cats.map((c, i) => `${i + 1}) ${c.label[siteConfig.defaultLang]} (${c.id})`).join('  '));
 		const a = await ask('选一个（序号或 id，留空跳过）');
 		category = cats[Number(a) - 1]?.id ?? (cats.some((c) => c.id === a) ? a : '');
-	}
-
-	// 封面图
-	let coverRel = '';
-	let coverSrc = args.cover ? cleanPath(args.cover) : cleanPath(await ask('封面图路径（可直接把文件拖进终端，留空跳过）'));
-	if (coverSrc) {
-		if (!fs.existsSync(coverSrc)) {
-			console.error(`✗ 找不到封面图：${coverSrc}`);
-			process.exit(1);
-		}
-		const ext = path.extname(coverSrc).toLowerCase();
-		if (!IMAGE_EXT.has(ext)) {
-			console.error(`✗ 不支持的图片格式：${ext}`);
-			process.exit(1);
-		}
-		fs.mkdirSync(assetsDir, { recursive: true });
-		fs.copyFileSync(coverSrc, path.join(assetsDir, `cover${ext}`));
-		coverRel = `./${slug}.assets/cover${ext}`;
 	}
 
 	// 先把图片目录建好，Typora 粘贴图片时直接往里放；
@@ -165,7 +134,6 @@ try {
 		`title: ${yamlStr(title)}`,
 		`description: ${yamlStr(desc)}`,
 		`pubDate: ${yamlStr(today())}`,
-		...(coverRel ? [`heroImage: ${yamlStr(coverRel)}`] : [`# heroImage: './${slug}.assets/cover.jpg'`]),
 		...(category ? [`category: ${yamlStr(category)}`] : []),
 		'---',
 		'',
@@ -175,10 +143,9 @@ try {
 
 	console.log(`\n✅ 已创建 ${path.relative(BLOG_DIR, mdPath)}`);
 	console.log(`   图片目录 ${path.relative(BLOG_DIR, assetsDir)}/  ← Typora 里粘贴/拖入的图会自动进这里`);
-	if (!coverRel) console.log(`   封面：把图片放进上面目录，然后把 frontmatter 里注释掉的 heroImage 打开`);
 	console.log(`\n下一步：`);
 	console.log(`   npm run dev      本地预览 http://localhost:4321`);
-	console.log(`   npm run deploy   构建并上线博客\n`);
+	console.log(`   npm run upload   检查、构建并上线博客\n`);
 
 	rl?.close();
 	if (args.open) openInEditor(mdPath);

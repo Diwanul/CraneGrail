@@ -6,7 +6,7 @@
 import { Image } from 'astro:assets';
 import type { AboutSide, Loc } from '../lib/config-types';
 import { asset, config, t } from '../lib/site';
-import { tr } from '../lib/ui';
+import { tr, trLabel, UI } from '../lib/ui';
 import LinkIcon from './LinkIcon.astro';
 
 const avatar = asset(config.avatar);
@@ -44,9 +44,9 @@ const tn = Math.max(...sides.map((s) => s.v.titles.length));
 		))
 	}
 	<div class="ah-center">
-		<div class="ah-av">
+		<button class="ah-av" type="button" aria-label={t(UI.back)} {...trLabel(UI.back)}>
 			{avatar ? <Image src={avatar} alt="" width={320} height={320} /> : <span class="ah-av-blank" />}
-		</div>
+		</button>
 		{
 			(config.links.length > 0 || config.email) && (
 				<nav class="ah-links" aria-label="Links">

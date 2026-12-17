@@ -4,12 +4,11 @@
 // 并在 boot 里告诉脚本「一进来就是阅读模式」——刷新文章页看到的和从主页点进来的是同一个页面，
 // 不再有一套单独的文章页布局。
 import { getImage, Image } from 'astro:assets';
-import type { ImageMetadata } from 'astro';
 import BaseHead from '../components/BaseHead.astro';
 import Block from '../components/Block.astro';
 import CatIcon from '../components/CatIcon.astro';
-import { getSortedPosts, postsInCategory } from '../lib/posts';
-import { asset, config, htmlStyle, lang, t } from '../lib/site';
+import { getPostIndex } from '../lib/posts';
+import { asset, config, htmlStyle, t } from '../lib/site';
 import { tr, trLabel, UI } from '../lib/ui';
 import '../styles/home.css';
 import '../styles/home-main.css';
@@ -17,40 +16,41 @@ import '../styles/reader.css';
 
 interface Props {
 	/** 预先打开的文章（文章页、About 用） */
-	open?: { slug: string; title: string; description?: string; image?: ImageMetadata | null };
+	open?: { slug: string; title: string; description?: string };
 }
 const { open } = Astro.props;
 
-const all = await getSortedPosts();
+const { version, counts, data } = await getPostIndex();
 const avatar = asset(config.avatar);
 
-// 封面背景：构建期转成 webp。第一张直接进 DOM，其余的 URL 交给脚本按需加载
+// 原尺寸直接用源文件，避免高分屏和像素画再损失一次细节。只为较小的屏幕生成缩略版。
 const slides = await Promise.all(
-	config.cover.slides.map(async (s) => {
-		const meta = asset(s.image)!;
-		// 照片转 webp；SVG 原样保留（矢量图转位图只会变大变糊）
-		const img =
-			meta.format === 'svg'
-				? { src: meta.src }
-				: await getImage({ src: meta, format: 'webp', width: 1920, quality: 78 });
-		return { src: img.src, body: s.body, source: s.source };
+	config.cover.slides.map(async ({ image, body, source, zoom }) => {
+		const meta = asset(image)!;
+		const slide = { src: meta.src, body, source, zoom };
+		if (meta.format === 'svg') return slide;
+		const widths = [1280, 1920, 2560, 3840].filter((w) => w < meta.width);
+		const variants = await Promise.all(
+			widths.map(async (width) => {
+				const img = await getImage({ src: meta, format: 'webp', width, quality: 90 });
+				return `${img.src} ${width}w`;
+			}),
+		);
+		variants.push(`${meta.src} ${meta.width}w`);
+		// cover 按宽、高中需要放大更多的一边铺满，浏览器再按设备像素比选图。
+		const sizes = `max(${100 * zoom}vw, ${(100 * zoom * meta.width) / meta.height}vh)`;
+		return { ...slide, srcset: variants.join(', '), sizes };
 	}),
 );
 
-const categories = config.categories.map((c) => ({
-	...c,
-	iconMeta: asset(c.icon),
-	posts: postsInCategory(all, c.id),
-}));
+// 卡片和列表使用同一组可见分类。全站还没有内容时保留「最新」显示空状态。
+const categories = config.categories
+	.filter((c) => counts.get(c.id) || (!data.posts.length && c.id === 'latest'))
+	.map((c) => ({ ...c, iconMeta: asset(c.icon), count: counts.get(c.id) ?? 0 }));
 const searchCat = { ...config.searchCategory, iconMeta: asset(config.searchCategory.icon) };
-// 进主页默认停在「置顶」
-const startCat = Math.max(0, categories.findIndex((c) => c.id === 'pinned'));
-
-// 搜索索引：标题 + 简介 + 分类名（两种语言都算），小站点直接内联进页面就够了
-const searchIndex = all.map((p) => {
-	const c = config.categories.find((x) => x.id === p.data.category)?.label;
-	return { slug: p.id, title: p.data.title, desc: p.data.description ?? '', cat: c ? `${c.zh} ${c.en}` : '' };
-});
+// 如果只有「关于」，就打开它所属的分类。
+const startCat = Math.max(0, categories.findIndex((c) => c.id === (data.pinned.length ? 'pinned' : 'latest')));
+const indexURL = '/post-index/' + version + '.json';
 
 // 版权行：没配置就是「© 年份 作者」
 const year = new Date().getFullYear();
@@ -64,8 +64,8 @@ const boot = {
 	speed: config.motion.speed,
 	lang: config.defaultLang,
 	startCat,
-	search: searchIndex,
-	ui: { noResult: UI.noResult },
+	indexURL,
+	ui: { noResult: UI.noResult, empty: UI.empty },
 	email: config.email,
 	open: open?.slug ?? null,
 };
@@ -73,7 +73,8 @@ const boot = {
 
 <html lang={config.defaultLang === 'en' ? config.site.lang : 'zh-CN'} style={htmlStyle()} data-stage="boot" class={open ? 'reading' : undefined}>
 	<head>
-		<BaseHead title={open ? `${open.title} · ${t(config.site.title)}` : t(config.site.title)} description={open?.description} image={open?.image ?? avatar} />
+		<BaseHead title={open ? `${open.title} · ${t(config.site.title)}` : t(config.site.title)} description={open?.description} image={avatar} />
+		{!open && <link rel="preload" as="fetch" href={indexURL} crossorigin="anonymous" />}
 	</head>
 	<body>
 		<!-- ========== 背景：封面图（主页状态下压暗保留） ========== -->
@@ -99,7 +100,7 @@ const boot = {
 		</div>
 
 		<!-- ========== 封面：对话框 ========== -->
-		<section class="cover" id="cover" aria-label={t(UI.cover)} {...trLabel(UI.cover)} aria-live="polite">
+		<section class="cover" id="cover" aria-label={t(UI.cover)} {...trLabel(UI.cover)} aria-live="polite" inert>
 			<!-- 鼠标移到左右边缘：鼠标处晕开一团暗影 + 书写出来的箭头，点击切换幻灯片 -->
 			<div class="edge" id="edge" aria-hidden="true">
 				<div class="edge-shadow"></div>
@@ -110,7 +111,7 @@ const boot = {
 				<svg class="frame" id="frame" aria-hidden="true"></svg>
 				<p class="line" id="line"></p>
 				<p class="source" id="source"></p>
-				<button class="next" id="next" type="button" aria-label={t(UI.enterHome)} {...trLabel(UI.enterHome)}>
+				<button class="next" id="next" type="button" aria-label={t(UI.enterHome)} {...trLabel(UI.enterHome)} tabindex="-1">
 					<svg id="next-svg" viewBox="0 0 300 44" aria-hidden="true"></svg>
 				</button>
 			</div>
@@ -146,27 +147,26 @@ const boot = {
 							<path id="search-line" d="M 0 1 L 100 1" pathLength="1" />
 						</svg>
 					</span>
+					<button class="search-btn search-close" id="search-close" type="button" aria-label={t(UI.closeSearch)} {...trLabel(UI.closeSearch)}>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+					</button>
 				</form>
 			</header>
 
 			<main class="stage" id="stage">
 				<ol class="list" data-cat="search" hidden aria-label={t(searchCat.label)} {...trLabel(searchCat.label)}></ol>
-				{
-					categories.map((c, ci) => (
-						<ol class="list" data-cat={c.id} hidden={ci !== startCat} aria-label={t(c.label)} {...trLabel(c.label)}>
-							{c.posts.length === 0 && (
-								<li class="empty" {...tr(UI.empty)}>
-									{t(UI.empty)}
-								</li>
-							)}
-							{c.posts.map((p) => (
-								<Block post={p} pinned={c.id === 'latest' && config.pinned.includes(p.id)} />
-							))}
-						</ol>
-					))
-				}
-				<!-- 阅读模式：打开文章时就地换进来（scripts/home.ts 的 openArticle），和文章列同一个位置 -->
-				<div class="reader" id="reader" aria-live="polite"><slot /></div>
+				{categories.map((c, ci) => (
+					<ol class="list" data-cat={c.id} hidden={ci !== startCat} aria-label={t(c.label)} {...trLabel(c.label)}></ol>
+				))}
+				<Block />
+				<!-- 首页保留可抓取的普通链接。索引加载失败时仍能直接打开文章。 -->
+				{!open && (
+					<ol id="post-links" hidden>
+						{data.posts.map((p) => <li><a href={'/' + p.slug + '/'}>{p.title}</a></li>)}
+					</ol>
+				)}
+				<!-- 阅读模式：打开文章时就地换进来（scripts/home/reading.ts 的 openArticle），和文章列同一个位置 -->
+				<div class="reader" id="reader" role="region" tabindex="-1" aria-label={open?.title} inert={!open}><slot /></div>
 			</main>
 			<nav class="toc" id="toc" aria-label="目录"></nav>
 
@@ -190,7 +190,7 @@ const boot = {
 									<span class="cat-label" {...tr(c.label)}>
 										{t(c.label)}
 									</span>
-									<span class="cat-count">{c.posts.length}</span>
+									<span class="cat-count">{c.count}</span>
 								</span>
 							</button>
 						))
@@ -207,7 +207,7 @@ const boot = {
 		</div>
 
 		<!-- JSON 数据块不会被执行，CSP 不拦；< 转义防止文章标题里的 </script> 提前闭合 -->
-		<script is:inline type="application/json" id="boot" set:html={JSON.stringify(boot).replace(/</g, '\u003c')} />
+		<script is:inline type="application/json" id="boot" set:html={JSON.stringify(boot).replaceAll('<', '\\u003c')} />
 		<script src="../scripts/home.ts"></script>
 	</body>
 </html>

@@ -40,21 +40,21 @@ node ../scripts/upload.mjs      # 检查 + 构建 + 上线
 title: '文章标题'                              # 必填
 description: '一句话简介'                       # 主页 block 里标题下面那行
 pubDate: '2026-08-14'                         # 必填，发布日期
-heroImage: './my-post.assets/cover.jpg'        # 可选，block 左侧的图，也是文章页顶部大图
 category: 'thoughts'                           # 可选，对应 site.json categories 的 id
-                                              # 路径相对于这篇 md 自己，必须以 ./ 开头
 updatedDate: '2026-08-20'                     # 可选，最后修改日期：改过文章就更新它，排序和列表日期按它
 layout: about                                  # 可选，about 版式（卷首：头像、名字、称号、座右铭、图标链接）
 ---
 ```
 
-- **没写 `heroImage`** 的文章在主页 block 里图片位置是空的，正文照常显示。
-- **置顶**不写在文章里，写在 `site.json` 的 `pinned`（slug 列表，按顺序排在「全部」最上面）。
+- 主页文章卡片显示标题、简介和日期。插图直接写在正文里，例如 `![图片说明](./my-post.assets/pic.png)`。
+- **置顶**在 `site.json` 的 `pinned` 中填写文章 slug，顺序即「置顶」分类的展示顺序。
+- 还没有发布文章的分类会自动隐藏。草稿和失效的置顶地址都不计入篇数。
+- `posts/about.md` 保留在原分类、搜索和头像入口里，更新它不会出现在「最新」和 RSS 里。
 
 ## 三、命令速查
 
 ```bash
-npm run new                     # 交互式：依次问标题、slug、简介、分类、封面图
+npm run new                     # 交互式：依次问标题、slug、简介、分类
 npm run new -- --title "标题" --slug my-post --desc "简介" --category life
 npm run new -- ... --no-open    # 建完不自动打开 Typora
 
@@ -65,8 +65,6 @@ npm run build                   # 只构建，产物在 dist/
 npm run tidy                    # 图片体检：报告哪些源图太大、能省多少，不改文件
 npm run tidy -- --write         # 真的压缩（超过 2400px 缩到 2400px，重编码 jpg）
 ```
-
-封面图路径可以**直接把文件从 Finder / 资源管理器拖到终端里**，脚本会自动处理引号和空格转义。
 
 在仓库根目录还可以：
 
@@ -97,17 +95,8 @@ node scripts/upload.mjs --dry-run   # 不上传
 **改了文章但线上没变？**
 `node scripts/upload.mjs` 是「检查 + 构建 + 上传」，全部跑完才会变；中途失败会打印诊断。
 
-**Astro 报 `heroImage` 找不到？**
-frontmatter 里的路径要以 `./` 开头，且相对于这个 md 文件本身，
-比如 `./my-post.assets/cover.jpg`。`npm run new` 生成的就是这个形式。
-
-（仓库里那几篇 Astro 模板自带的示例文章用的是 `../../assets/...`，
-两种写法 Astro 都认，但你自己写的文章一律用 `./` 那种。示例文章迟早要删掉。）
-
 **文章不想发但想先存着？**
-frontmatter 写 `draft: true`，或者干脆放在内容目录的 `posts/` 外面。
-刻意不做 `draft: true` 之类的机制：这个站本质是本地文章的线上镜像，
-草稿阶段完全在本地进行，没必要让线上仓库承担草稿状态。
+frontmatter 写 `draft: true`，或者放在内容目录的 `posts/` 外面。正式发布时移除草稿标记。
 
 ## 折叠块
 

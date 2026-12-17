@@ -105,6 +105,54 @@
       },
       "href": "https://github.com/example",
       "icon": null
+    },
+    {
+      "label": "Bilibili",
+      "href": "",
+      "icon": "bilibili"
+    },
+    {
+      "label": "Steam",
+      "href": "",
+      "icon": "steam"
+    },
+    {
+      "label": "YouTube",
+      "href": "",
+      "icon": "youtube"
+    },
+    {
+      "label": "Instagram",
+      "href": "",
+      "icon": "instagram"
+    },
+    {
+      "label": {
+        "zh": "网易云音乐",
+        "en": "NetEase Cloud Music"
+      },
+      "href": "",
+      "icon": "netease"
+    },
+    {
+      "label": "X",
+      "href": "",
+      "icon": "x"
+    },
+    {
+      "label": { "zh": "知乎", "en": "Zhihu" },
+      "href": "",
+      "icon": "zhihu"
+    },
+    {
+      "label": { "zh": "微博", "en": "Weibo" },
+      "href": "",
+      "icon": "weibo"
+    },
+    {
+      "label": "RSS",
+      "href": "",
+      "icon": "rss"
     }
   ],
   "about": {
@@ -159,10 +207,12 @@
         "text": {
           "zh": [
             "保持好奇，继续建造。",
+            "",
             ""
           ],
           "en": [
             "Stay curious, keep building.",
+            "",
             ""
           ]
         }
@@ -172,11 +222,13 @@
         "text": {
           "zh": [
             "「浪迹天涯者，未必皆迷途。」",
-            "—— J.R.R. 托尔金"
+            "魔戒",
+            "J.R.R. 托尔金"
           ],
           "en": [
             "“Not all those who wander are lost.”",
-            "— J.R.R. Tolkien"
+            "The Lord of the Rings",
+            "J.R.R. Tolkien"
           ]
         }
       },
@@ -185,11 +237,13 @@
         "text": {
           "zh": [
             "「已知是一滴水，未知是一片海。」",
-            "—— 艾萨克·牛顿"
+            "",
+            "艾萨克·牛顿"
           ],
           "en": [
             "“What we know is a drop, what we don’t know is an ocean.”",
-            "— Isaac Newton"
+            "",
+            "Isaac Newton"
           ]
         }
       }
@@ -202,9 +256,8 @@
     "bannerHeight": 84,
     "avatarSize": 56,
     "blockWidth": 1040,
-    "blockHeight": 176,
-    "blockImageRatio": 1.7778,
-    "blockGap": 30,
+    "blockHeight": 152,
+    "blockGap": 26,
     "activeScale": 1.06,
     "railWidth": 2,
     "categoryWidth": 196,

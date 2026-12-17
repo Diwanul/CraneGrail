@@ -37,7 +37,6 @@ export function htmlStyle(): string {
 		'--avatar': u(L.avatarSize),
 		'--block-w': u(L.blockWidth),
 		'--block-h': u(L.blockHeight),
-		'--block-img-w': L.blockImageRatio > 0 ? u(Math.round(L.blockHeight * L.blockImageRatio)) : '0px',
 		'--block-gap': u(L.blockGap),
 		'--active-scale': String(L.activeScale),
 		'--rail-w': u(L.railWidth),

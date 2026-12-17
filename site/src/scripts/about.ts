@@ -49,10 +49,11 @@ function toCenter(node: HTMLElement, el: HTMLElement) {
 
 /** 头像、名字从 a 飞到 b：dir 1 = banner → 卷首，-1 = 卷首 → banner */
 async function fly(ps: Pair[], dir: 1 | -1, ms: number) {
-	const jobs = ps.map(({ src, dst, text }) => {
-		const a = box(src, text);
-		const b = box(dst, text);
+	// 先测量所有起止位置，避免每插入一个克隆就重新计算布局。
+	const positions = ps.map(({ src, dst, text }) => ({ dst, a: box(src, text), b: box(dst, text) }));
+	const jobs = positions.map(async ({ dst, a, b }) => {
 		const c = dst.cloneNode(true) as HTMLElement;
+		c.inert = true;
 		c.classList.add('ah-fly');
 		c.style.visibility = ''; // 卷首那一份进场前是藏着的，克隆别带上
 		Object.assign(c.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
@@ -61,7 +62,8 @@ async function fly(ps: Pair[], dir: 1 | -1, ms: number) {
 		const s = b.height ? a.height / b.height : 1;
 		const far = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${s})`;
 		const kf = dir === 1 ? [{ transform: far }, { transform: 'none' }] : [{ transform: 'none' }, { transform: far }];
-		return run(c, kf, ms, { easing: dir === 1 ? EASE : EASE_IN }).then(() => c);
+		await run(c, kf, ms, { easing: dir === 1 ? EASE : EASE_IN });
+		return c;
 	});
 	return Promise.all(jobs);
 }
@@ -75,11 +77,9 @@ export function aboutPrep(node: HTMLElement) {
 
 export async function aboutIn(node: HTMLElement, ident: HTMLElement, d: (ms: number) => number) {
 	const ps = pairs(ident, node);
-	const clones = await (async () => {
-		const p = fly(ps, 1, d(560));
-		ident.style.visibility = 'hidden';
-		return p;
-	})();
+	const flight = fly(ps, 1, d(560));
+	ident.style.visibility = 'hidden';
+	const clones = await flight;
 	for (const { dst } of ps) dst.style.visibility = '';
 	for (const c of clones) c.remove();
 

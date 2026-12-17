@@ -92,8 +92,8 @@ export class Ink {
 		this.lead = spec.lead ?? spec.width * 3;
 		this.el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
 		this.el.setAttribute('class', cls);
+		this.el.setAttribute('d', '');
 		svg.appendChild(this.el);
-		this.draw(0);
 	}
 
 	/** 这一笔的总弧长（px） */
@@ -114,6 +114,8 @@ export class Ink {
 
 	/** 画到进度 p（0..1） */
 	draw(p: number) {
+		// 一组笔画各有起止时间，尚未起笔和已写完的笔画无需逐帧重算路径。
+		if (p === this.progress) return;
 		this.progress = p;
 		if (!(this.total > 0.5) || this.pts.length < 2) {
 			this.el.setAttribute('d', '');
@@ -169,7 +171,7 @@ export class Ink {
  * 每一笔内部用 pen() 让「下笔慢—行笔快—收笔慢」。
  */
 export interface Plan {
-	ink: Ink;
+	ink: Pick<Ink, 'draw'>;
 	/** 在总进度的哪一段里写这一笔 */
 	from: number;
 	to: number;

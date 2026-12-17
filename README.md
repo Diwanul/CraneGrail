@@ -34,6 +34,16 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 没有 `content/` 也能跑：会自动用 `content.example/` 并打印一行提示。
 内容目录放在别处也行：`CONTENT_DIR=/path/to/my-content node scripts/preview.mjs`。
 
+首页和搜索共用一份按内容生成版本号的文章索引。直接打开文章时，返回列表才请求索引。空分类自动隐藏，有已发布的置顶文章时默认打开「置顶」，否则优先打开「最新」。`about.md` 保留在原分类和搜索里，更新它不会影响「最新」和 RSS。
+
+默认框线为**穹拱 N4**。封面使用左右对称的双肋角，下框是三边内凹的空心倒三角，两侧各有一笔细弧。文章、章节和阅读目录沿用同一套笔画。原来的 `?frame=vault-echo` 链接仍然有效。
+
+在首页地址后加 `?frame=classic` 可对照之前的默认框线，去掉参数即可回到 N4。其他试稿也可以按同样方式预览。
+
+- 穹拱系列有 `vault`（N）、`vault-light`（N′）、`vault-clean`（N″）、`vault-point`（N‴）。
+- 其他对称稿有 `thorn`（棘冠）、`eaves`（飞檐）、`fret`（折篆）。
+- 早期试稿有 `jade`、`orchid`、`orbit`、`ridge`、`vermilion`、`folio`、`dream`、`cut`、`turn`、`chord` 和 `sweep`。
+
 ## 目录
 
 ```
@@ -45,7 +55,7 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 ├── content/              你的内容（gitignore）
 ├── site/                 Astro 项目
 │   ├── scripts/            读内容、裁字体、新建文章、图片瘦身、生成 CSP
-│   ├── src/scripts/        交互：home/（封面、章节环、文章列、框线）、reader.ts（阅读页）、ink.ts（笔画）
+│   ├── src/scripts/        home.ts 负责启动，home/ 分管封面、列表、搜索、阅读、输入与会话状态
 │   └── WRITING.md          写文章的流程
 ├── scripts/
 │   ├── preview.mjs         本地预览
@@ -59,7 +69,7 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
   可选项不填就当作没有（没有封面就直接进主页），必需项不填用内置默认值。每个字段见 [`CONTENT.md`](CONTENT.md)。
 - **`posts/`**：文章。每篇只有一个普通分类，即 frontmatter 的 `category`，对应 `site.json` 里分类的 `id`；
   置顶、最新、搜索、其他是特殊分类。正文里的 `#` / `##` / `###` 会挂到阅读页的目录上。
-- **`assets/`**：`site.json` 引用的图片和字体都放这里。图片构建时转成 webp。
+- **`assets/`**：`site.json` 引用的图片和字体都放这里。封面保留原图，构建时按需生成较小的 WebP 版本，显示时等比填满窗口、居中裁剪。
 
 字体通常是商业授权，所以只放在你自己的 `content/` 里，不随仓库分发；没有字体时回退到系统衬线体。
 
@@ -76,10 +86,12 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 | 读完回主页 | Esc / 浏览器后退 | 点 banner 中间的头像 |
 | 跳到某一节 | | 点标示线左边的小节名 |
 | 搜索 | /，输入后 Enter | 左上角放大镜 |
-| 关于 | | 主页上点 banner 中间的头像 |
+| 关于 | Tab 选中头像后按 Enter | 主页上点 banner 中间的头像 |
 | 回封面 | Esc | |
 
 刷新、浏览器后退、从文章页返回都直接回到原来的章节和选中项，不重放封面。
+
+同一浏览器会分别记住每篇文章的阅读位置。重新打开时优先回到上次读到的段落，滚回文首即可清除该篇进度。带章节锚点的链接优先打开指定位置。
 
 ## 命令
 
@@ -88,7 +100,9 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 ```bash
 npm run new       # 新建文章：建骨架 + 图片目录，并用 Typora 打开
 npm run check     # 类型与 frontmatter 检查
+npm test          # 检查字体缓存与内容配置，在临时目录运行
 npm run build     # 读内容 + 构建 + 生成 CSP
+npm run test:dist # 构建后检查分类、索引版本、文章页和 RSS
 npm run tidy      # 源图体检（加 -- --write 才真的压缩）
 ```
 
@@ -96,7 +110,7 @@ npm run tidy      # 源图体检（加 -- --write 才真的压缩）
 
 ```bash
 node scripts/preview.mjs            # 开发预览
-node scripts/preview.mjs --dist     # 完整构建后预览产物（与线上一致，含 CSP）
+node scripts/preview.mjs --dist     # 完整构建后预览产物，Astro 本地预览不加载 Azure 的响应头
 node scripts/upload.mjs --dry-run   # 只检查和构建，不上传
 node scripts/upload.mjs             # 检查 + 构建 + 上传
 ```

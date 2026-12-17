@@ -27,9 +27,19 @@ body {
 .bg {
 	position: absolute;
 	inset: 0;
-	background-size: cover;
-	background-position: center;
+	display: grid;
+	grid-template: 100% / 100%;
+	place-items: center;
+	overflow: hidden;
 	opacity: 0;
+}
+.bg img {
+	/* 遮罩始终与视口等大，只让图片按比例填充、居中裁剪。 */
+	max-width: none;
+	width: calc(100% * var(--zoom, 1));
+	height: calc(100% * var(--zoom, 1));
+	object-fit: cover;
+	object-position: center;
 }
 
 /*
@@ -131,16 +141,15 @@ html[data-stage='cover'] .cover {
 	left: 50%;
 	bottom: 4vh;
 	transform: translateX(-50%);
-	width: min(90vw, calc(980 * var(--u)));
+	width: min(90vw, calc(900 * var(--u)));
 	/*
-	 * 高度固定，不随台词行数变：上下内边距 + 三行台词（行高 1.9）+ 一行出处（行高 1.8，上边距 6）。
-	 * 台词和出处在里面上下居中；短的一行也是同样大的框，换幻灯片时框不会一伸一缩。
+	 * 默认给三行台词、一行出处留足空间。窄屏换行更多时由文字撑开。
 	 */
-	height: calc(108 * var(--u) + var(--fs-line) * (3 * 1.9 + 1.8) + 6 * var(--u));
+	min-height: calc(84 * var(--u) + var(--fs-line) * (3 * 1.9 + 1.8) + 6 * var(--u));
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	padding: calc(48 * var(--u)) calc(80 * var(--u)) calc(60 * var(--u));
+	padding: calc(36 * var(--u)) calc(64 * var(--u)) calc(48 * var(--u));
 	cursor: pointer;
 }
 .frame {
@@ -168,8 +177,29 @@ html[data-stage='cover'] .cover {
 .cat-frame {
 	filter: var(--frame-shadow);
 }
+#line,
+.source {
+	isolation: isolate;
+	width: fit-content;
+	max-width: 100%;
+}
+#line::before,
+.source::before {
+	content: '';
+	position: absolute;
+	inset: -0.15em -0.6em;
+	z-index: -1;
+	border-radius: 0.7em;
+	background: rgba(0, 0, 0, 0.48);
+	filter: blur(0.5em);
+	pointer-events: none;
+}
 #line {
 	position: relative;
+	align-self: center;
+	line-break: strict;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
 	margin: 0;
 	font-family: var(--font-body);
 	font-size: var(--fs-line);
@@ -187,8 +217,8 @@ html[data-stage='cover'] .cover {
 	position: absolute;
 	left: 50%;
 	/* 和台词留出距离：标识滑入时不会压到最后一行字 */
-	/* 尖饰 svg 里 y = 6 那条线压在对话框底边（离底 18px）上：44 − 6 − 18 = 20 */
-	bottom: calc(-20 * var(--u));
+	/* 尖饰 svg 里 y = 6 那条线压在对话框底边（离底 38px）上：44 − 6 − 38 = 0 */
+	bottom: 0;
 	transform: translateX(-50%);
 	width: calc(300 * var(--u));
 	height: calc(44 * var(--u));
@@ -252,6 +282,7 @@ html[data-stage='cover'] .cover.edge-on {
 /* 封面的出处：台词全部出现后换行、右对齐 */
 .source {
 	position: relative;
+	align-self: flex-end;
 	margin: calc(6 * var(--u)) 0 0;
 	font-family: var(--font-body);
 	font-size: var(--fs-line);
@@ -272,7 +303,28 @@ html[data-stage='cover'] .cover.edge-on {
 
 @media (max-width: 720px) {
 	.dialog {
-		padding: calc(40 * var(--u)) calc(30 * var(--u)) calc(24 * var(--u));
+		padding: 44px 30px 58px;
+	}
+	#line {
+		font-size: min(var(--fs-line), clamp(18px, 5vw, 22px));
+		letter-spacing: 0.038em;
+	}
+	.source {
+		margin-top: 14px;
+		font-size: min(calc(var(--fs-line) * 0.89), clamp(16px, 4.45vw, 19px));
+		line-height: 1.75;
+	}
+	.source-part {
+		display: inline-block;
+		vertical-align: top;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+}
+@media (max-height: 460px) {
+	.dialog {
+		--fs-line: min(18px, 5vh);
+		padding: 40px 30px 52px;
 	}
 }
 

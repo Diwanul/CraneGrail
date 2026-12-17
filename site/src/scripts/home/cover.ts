@@ -12,11 +12,10 @@
 // 播放顺序：每个会话洗一次牌（见下），往左回到上一张。
 
 import { Ink, InkGroup, type Plan, smooth } from '../ink';
-import { DIALOG_ORNAMENT, dialogCorner, ornament, P, place, placeCorner } from './frame';
-import { $, $$, boot, d, dc, EASE_IN, halt, hooks, reduce, root, run, S, wait } from './core';
+import { artwork, dialogCorner, pendant, P, place, placeCorner } from './frame';
+import { $, $$, avatarBtn, boot, cover, d, dc, EASE_IN, halt, reduce, root, run, S, wait } from './core';
+import { save } from './session';
 
-const avatarBtn = $<HTMLButtonElement>('#avatar-btn');
-export const cover = $('#cover');
 export const dialog = $('#dialog');
 const frameSvg = $<SVGSVGElement>('#frame');
 const line = $('#line');
@@ -91,16 +90,21 @@ export function placeIdent() {
 // ---------------------------------------------------------------- 对话框笔画
 
 // 笔画按对话框的实际像素尺寸生成（不能用 viewBox 拉伸，否则会把笔画压扁）。
-// 包裹率低：对话框只有左上、右上两个角，加底边中央一个吊坠（.next），边不贯通，框靠联想补完；
-// 但每处落笔都是几根缠绕的笔拧成的一束（frame.ts 的 braid），厚而不单薄。
+// 窄屏换行、字体就绪都可能改变框高，按新的尺寸重画并保留当前进度。
 const frameG = new InkGroup();
 const nextG = new InkGroup();
+let frameWidth = 0;
+let frameHeight = 0;
 
 export function buildFrame() {
 	const w = dialog.clientWidth;
 	const h = dialog.clientHeight;
+	if (!w || !h || (w === frameWidth && h === frameHeight)) return;
+	frameWidth = w;
+	frameHeight = h;
 	frameSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
 	frameSvg.replaceChildren();
+	if (artwork) return frameG.set(artwork.cover(frameSvg, w, h));
 	const m = 14;
 	const a = Math.min(300, w * 0.3);
 	const b = Math.max(40, h * 0.62);
@@ -113,9 +117,10 @@ export function buildFrame() {
 }
 
 export function buildNext() {
+	new ResizeObserver(buildFrame).observe(dialog);
 	nextSvg.replaceChildren();
 	// 吊坠，原点在底边中点（.next 的定位让 svg 的 (150, 6) 压在对话框底边上）
-	nextG.set(place(nextSvg, ornament(DIALOG_ORNAMENT), (q) => P(150 + q.x, 6 + q.y)));
+	nextG.set(artwork ? artwork.next(nextSvg) : place(nextSvg, pendant(), (q) => P(150 + q.x, 6 + q.y)));
 }
 
 /** 尺寸变了：按当前状态重画 */
@@ -139,10 +144,42 @@ function fill(el: HTMLElement, text: string) {
 }
 
 /** 当前语言下这张幻灯片的台词与出处（双语回退已在构建期做完） */
-const textOf = (i: number) => ({ body: boot.slides[i]?.body[S.lang] ?? '', src: boot.slides[i]?.source[S.lang] ?? '' });
+const textOf = (i: number) => ({
+	body: boot.slides[i]?.body[S.lang] ?? '',
+	src: {
+		work: boot.slides[i]?.source.work[S.lang] ?? '',
+		character: boot.slides[i]?.source.character[S.lang] ?? '',
+	},
+});
+
+function fillSource({ work, character }: { work: string; character: string }) {
+	source.replaceChildren();
+	source.hidden = !work && !character;
+	if (source.hidden) return;
+	// 前缀跟随第一项，窄屏优先在作品和人物之间换行。
+	const first = document.createElement('span');
+	first.className = 'source-part';
+	fill(first, '- ');
+	source.append(first);
+	if (work) {
+		const title = document.createElement(S.lang === 'en' ? 'em' : 'span');
+		fill(title, S.lang === 'zh' ? `《${work}》` : work);
+		first.append(title);
+	}
+	if (character) {
+		const name = document.createElement('span');
+		fill(name, character);
+		if (work) {
+			name.className = 'source-part';
+			source.append(' ', name);
+		} else first.append(name);
+	}
+}
 
 /** 台词、出处、倒三角一起从当前的样子下滑淡出 */
 function textOut(ms: number) {
+	nextBtn.tabIndex = -1;
+	if (document.activeElement === nextBtn) nextBtn.blur();
 	halt(line, source, nextBtn);
 	nextG.to(0, ms * 1.4, reduce);
 	const from = (el: HTMLElement) => Number(getComputedStyle(el).opacity);
@@ -152,10 +189,7 @@ function textOut(ms: number) {
 }
 
 /** 逐字快速淡入：先台词，台词全部出现后用同样的节奏出出处 */
-async function textIn(i: number, alive: () => boolean) {
-	const { body, src } = textOf(i);
-	fill(line, body);
-	fill(source, src);
+async function textIn(alive: () => boolean) {
 	for (const el of [line, source]) {
 		el.style.opacity = '1';
 		el.style.transform = 'none';
@@ -168,14 +202,6 @@ async function textIn(i: number, alive: () => boolean) {
 		if (chs.length) await wait(chs.length * step_ + fade);
 		if (!alive()) return;
 	}
-}
-
-/** 不放动画，直接把这张的文字摆出来（切语言时用） */
-function textNow(i: number) {
-	const { body, src } = textOf(i);
-	fill(line, body);
-	fill(source, src);
-	for (const c of $$('.ch', dialog)) c.style.opacity = '1';
 }
 
 function nextIn() {
@@ -191,43 +217,48 @@ let front = 0;
 /** 正在进行的交叉淡化（进主页时要接管它） */
 let fading: Promise<void> | null = null;
 
-export function preload(i: number): Promise<void> {
-	const src = boot.slides[i]?.src;
-	if (!src) return Promise.resolve();
+/** 入场时直接使用预加载的图片。窗口大小或像素比变化时，浏览器会重新选择合适的尺寸。 */
+function preload(i: number) {
+	const { src, srcset, sizes, zoom } = boot.slides[i];
 	const img = new Image();
+	img.alt = '';
+	img.draggable = false;
+	img.style.setProperty('--zoom', String(zoom));
+	if (sizes) img.sizes = sizes;
+	if (srcset) img.srcset = srcset;
 	img.src = src;
-	return img.decode().catch(() => {});
+	return img;
 }
 
-function layer(el: HTMLElement, i: number, z: number) {
+function layer(el: HTMLElement, img: HTMLImageElement, z: number) {
 	for (const a of el.getAnimations()) a.cancel();
 	el.classList.remove('m-out');
-	el.style.backgroundImage = `url("${boot.slides[i].src}")`;
+	el.replaceChildren(img);
 	el.style.opacity = '1';
 	el.style.zIndex = String(z);
 }
 
 export function showBgInstant(i: number) {
-	layer(bgs[front], i, 2);
+	layer(bgs[front], preload(i), 2);
 	bgs[front ^ 1].style.opacity = '0';
 }
 
 /** 第一次进来：从全黑开始，从头像处显现出第一张 */
-async function bgFirst(i: number) {
-	await preload(i);
+async function bgFirst(img: HTMLImageElement) {
+	await img.decode().catch(() => {});
 	const el = bgs[front];
-	layer(el, i, 2);
+	layer(el, img, 2);
 	el.classList.add('m-in');
 	await run(el, [{ '--r': '-18%', opacity: 0 }, { opacity: 1, offset: 0.35 }, { '--r': '100%', opacity: 1 }], d(820), { easing: 'ease-out' });
 	el.classList.remove('m-in');
 }
 
 /** 交叉淡化：下一张先铺在下面，当前这张从头像处开始向外淡出，露出下一张 */
-async function crossfade(i: number) {
-	await preload(i);
+async function crossfade(img: HTMLImageElement) {
+	await img.decode().catch(() => {});
 	const top = bgs[front];
 	const under = bgs[front ^ 1];
-	layer(under, i, 1);
+	layer(under, img, 1);
 	top.style.zIndex = '2';
 	top.classList.add('m-out');
 	fading = run(top, [{ '--r': '-18%' }, { '--r': '100%' }], d(1100), { easing: 'cubic-bezier(.4,0,.3,1)' });
@@ -236,6 +267,7 @@ async function crossfade(i: number) {
 	top.classList.remove('m-out');
 	top.style.opacity = '0';
 	top.style.zIndex = '0';
+	top.replaceChildren();
 	under.style.zIndex = '2';
 	front ^= 1;
 }
@@ -282,17 +314,18 @@ async function showText(i: number, my: number) {
 	const alive = () => gen === my;
 	phase = 'text';
 	refreshEdge();
-	// 先把这张的字（透明地）放进去撑开对话框，再按撑开后的尺寸生成笔画，底边和倒三角才对得齐
+	// 台词和出处只创建一次，框写完后直接让这些字淡入。
 	const { body, src } = textOf(i);
 	fill(line, body);
-	fill(source, src);
+	fillSource(src);
 	buildFrame();
 	await frameG.to(1, d(900), reduce);
 	if (!alive()) return;
-	await textIn(i, alive);
+	await textIn(alive);
 	if (!alive()) return;
 	await nextIn();
 	if (!alive()) return;
+	nextBtn.tabIndex = 0;
 	phase = 'idle';
 	schedule();
 }
@@ -304,8 +337,8 @@ export async function nextSlide(dir: 1 | -1) {
 	const alive = () => gen === my;
 	const n = step(dir);
 	S.slideI = n;
-	hooks.save();
-	preload(n);
+	save();
+	const img = preload(n);
 	phase = 'front';
 	refreshEdge(); // 切换中暗影和箭头先收起来
 	await textOut(d(300));
@@ -313,7 +346,7 @@ export async function nextSlide(dir: 1 | -1) {
 	await frameG.to(0, d(560), reduce);
 	if (!alive()) return;
 	phase = 'fade';
-	await crossfade(n);
+	await crossfade(img);
 	if (!alive()) return;
 	await showText(n, my);
 }
@@ -321,9 +354,10 @@ export async function nextSlide(dir: 1 | -1) {
 /** 第一次从站外进来：全黑、只有头像和名字，然后从头像处显现第一张 */
 export async function firstCover(ident: HTMLElement) {
 	const my = ++gen;
+	const img = preload(S.slideI);
 	await run(ident, [{ opacity: 0 }, { opacity: 1 }], d(600));
 	phase = 'fade';
-	await bgFirst(S.slideI);
+	await bgFirst(img);
 	if (gen !== my) return;
 	await showText(S.slideI, my);
 }
@@ -350,6 +384,7 @@ export async function coverIn() {
 	await veilLift();
 	if (gen !== my) return;
 	await showText(S.slideI, my);
+	if (gen === my) nextBtn.focus({ preventScroll: true });
 }
 
 /** 不放动画，直接成主页背景的样子 */
@@ -365,7 +400,6 @@ export function coverHidden() {
 	source.style.opacity = '0';
 }
 
-/** 切语言：封面上正在显示的台词换成另一种语言 */
 // ---------------------------------------------------------------- 左右边缘
 
 // 鼠标进入左右边缘区：以鼠标为中心晕开一团暗影，暗影中心「写」出一个朝外的小箭头。
@@ -439,8 +473,8 @@ function tick(now: number) {
 	edgeShadow.style.opacity = String(presence);
 	edgeShadow.style.scale = String(0.35 + 0.65 * presence);
 	cover.classList.toggle('edge-on', on);
-	// 全部消停了就停下循环
-	if (!on && presence === 0 && edgeG.g === 0) {
+	// 箭头有自己的动画。暗影完全显现或消失后，等鼠标或封面状态变化再更新。
+	if (on ? presence === 1 : presence === 0) {
 		loop = 0;
 		return;
 	}
@@ -460,7 +494,7 @@ export function hideEdge() {
 	refreshEdge();
 }
 
-export const onEdge = () => (zone().side !== 0 && canSlide() ? zone().side : 0);
+export const onEdge = () => canSlide() ? zone().side : 0;
 
 addEventListener('mousemove', (e) => {
 	if (N < 2) return;
@@ -473,6 +507,9 @@ addEventListener('mousemove', (e) => {
 // 边缘区贴着窗口边，鼠标很容易直接移出窗口，这时不会再有 mousemove
 addEventListener('mouseout', (e) => !e.relatedTarget && hideEdge());
 addEventListener('blur', hideEdge);
+addEventListener('resize', () => {
+	if (S.stage === 'cover') refreshEdge();
+});
 cover.addEventListener('click', () => {
 	const s = onEdge();
 	if (s) nextSlide(s);

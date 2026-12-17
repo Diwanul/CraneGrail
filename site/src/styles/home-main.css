@@ -1,6 +1,6 @@
 /*
  * 主页：banner、文章列 + 标示线、章节行、页脚。
- * 电脑端是宽松的横向布局；窄屏（≤ 720px）保留原来紧凑的手机排版。
+ * 窄屏收紧上下栏，卡片缩放后仍为框线留出空间。
  */
 
 .home {
@@ -81,6 +81,9 @@ html.show-home .home .rail {
 }
 .search-btn {
 	width: calc(38 * var(--u));
+}
+.search-close {
+	display: none;
 }
 .search-btn:hover {
 	background: rgba(255, 255, 255, 0.08);
@@ -238,36 +241,23 @@ html.show-home .home .rail {
 	display: flex;
 	align-items: center;
 	height: 100%;
-	gap: calc(36 * var(--u));
 	padding: 0 calc(56 * var(--u)) 0 calc(28 * var(--u));
 	text-decoration: none;
 	color: inherit;
 	opacity: 0;
-}
-.thumb {
-	flex: none;
-	width: var(--block-img-w);
-	height: 100%;
-	overflow: hidden;
-	background: linear-gradient(160deg, #26262c, #141418);
-	box-shadow: 0 calc(8 * var(--u)) calc(28 * var(--u)) rgba(0, 0, 0, 0.6);
-}
-.thumb img {
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-	display: block;
 }
 .text {
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	gap: calc(14 * var(--u));
+	gap: 7px;
+	overflow-wrap: anywhere;
 }
 .title {
 	font-family: var(--font-title);
-	font-size: var(--fs-title);
+	font-size: calc(var(--fs-title) * 1.1);
+	letter-spacing: 0.035em;
 	line-height: 1.3;
 	color: var(--fg-strong);
 	text-shadow: var(--text-shadow);
@@ -292,18 +282,19 @@ html.show-home .home .rail {
 .desc {
 	font-family: var(--font-body);
 	font-size: var(--fs-body);
-	line-height: 1.8;
+	line-height: 1.55;
 	color: var(--fg);
 	text-shadow: var(--text-shadow);
 	display: -webkit-box;
-	-webkit-line-clamp: 4;
+	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 }
 .date {
 	font-family: var(--font-body);
-	font-size: 0.85rem;
-	letter-spacing: 0.04em;
+	font-size: 12px;
+	line-height: 1.35;
+	letter-spacing: 0.08em;
 	color: var(--fg-muted);
 	text-shadow: var(--text-shadow);
 }
@@ -470,56 +461,174 @@ html[data-stage='home'] .foot {
 	opacity: 0.85;
 }
 
-/* ---------- 窄屏：原来的手机排版 ---------- */
-
-@media (max-width: 720px) {
+/* 平板收窄两侧空白，给正文和卡片留出宽度。 */
+@media (min-width: 721px) and (max-width: 1080px) {
 	.home {
-		--rail-x: calc(26 * var(--u));
-		--block-inset: calc(14 * var(--u));
-		grid-template-rows: var(--banner-h) 1fr calc(110 * var(--u)) calc(44 * var(--u));
-	}
-	.banner {
-		padding: 0 calc(14 * var(--u));
-	}
-	.search.open .search-field {
-		width: 46vw;
-	}
-	.block,
-	.empty {
-		width: calc(100vw - var(--rail-x) - var(--block-inset) - calc(20 * var(--u)));
-		height: calc(200 * var(--u));
-	}
-	.thumb {
-		width: calc(112 * var(--u));
-	}
-	.block-link {
-		gap: calc(16 * var(--u));
-		padding: 0 calc(18 * var(--u)) 0 calc(12 * var(--u));
-	}
-	.title {
-		font-size: calc(20 * var(--u));
-	}
-	.desc {
-		-webkit-line-clamp: 3;
-	}
-	.cats {
-		height: calc(110 * var(--u));
+		--rail-x: 166px;
+		--cat-w: 144px;
+		--cat-gap: 18px;
+		--cat-active-scale: 1.2;
+		--block-inset: 16px;
 	}
 	.cat {
-		width: calc(150 * var(--u));
-		height: calc(64 * var(--u));
-		gap: calc(10 * var(--u));
+		gap: 8px;
+		padding-left: 16px;
 	}
 	.cat-icon {
-		width: calc(32 * var(--u));
-		height: calc(32 * var(--u));
+		width: 28px;
+		height: 28px;
 	}
 	.cat-label {
-		font-size: calc(20 * var(--u));
+		font-size: 17px;
+	}
+	.block-link {
+		padding: 0 28px 0 12px;
+	}
+}
+
+/* 输入框展开时独占标题栏，避免和头像、名字抢位置。 */
+@media (max-width: 1080px) {
+	html.searching .ident {
+		visibility: hidden;
+	}
+	.search.open .search-field {
+		width: min(480px, 100vw - 128px);
+	}
+	.search.open .search-close {
+		display: inline-flex;
+	}
+	#search-input {
+		font-size: 16px;
+	}
+}
+
+@media (max-width: 720px) {
+	.ident, .home {
+		--banner-h: 62px;
+		--avatar: 42px;
+	}
+	.ident {
+		width: calc(100% - 108px);
+		gap: 8px;
+	}
+	.name {
+		font-size: clamp(15px, 4.4vw, 20px);
+		letter-spacing: 0.035em;
+	}
+	.home {
+		--rail-x: 36px;
+		--block-inset: 10px;
+		--cat-w: 116px;
+		--cat-h: 46px;
+		--cat-gap: 16px;
+		--cat-active-scale: 1.13;
+		--bar-h: 84px;
+		grid-template-rows: var(--banner-h) minmax(0, 1fr) var(--bar-h) 26px;
+	}
+	.banner {
+		padding: 0 10px;
+	}
+	.search-btn {
+		width: 44px;
+		height: 44px;
+		justify-content: center;
+	}
+	.search.open .search-field {
+		width: calc(100vw - 120px);
+	}
+	.block, .empty {
+		/* 围绕标示线放大时，右侧还要容纳角尖和阴影。 */
+		width: calc((100vw - var(--rail-x) - 26px) / var(--active-scale) - var(--block-inset));
+		height: 142px;
+	}
+	.block-link {
+		padding: 0 16px 0 8px;
+	}
+	.text {
+		gap: 6px;
+	}
+	.title {
+		font-size: 21px;
+	}
+	.pin {
+		margin-right: 6px;
+		vertical-align: 3px;
+		font-size: 12px;
+	}
+	.desc {
+		font-size: 15px;
+	}
+	.cats {
+		height: var(--bar-h);
+	}
+	.cat {
+		gap: 8px;
+		padding-left: 12px;
+	}
+	.cat-icon {
+		width: 26px;
+		height: 26px;
+	}
+	.cat-label {
+		font-size: 16px;
+	}
+	.cat-count {
+		font-size: 11px;
+	}
+	.foot {
+		height: 26px;
 	}
 	.hint {
 		display: none;
 	}
+}
+
+/* 横屏手机给选中项留足上下空间。 */
+@media (max-height: 480px) {
+	.ident, .home {
+		--banner-h: 50px;
+		--avatar: 36px;
+	}
+	.home {
+		--cat-h: 42px;
+		--cat-active-scale: 1.1;
+		grid-template-rows: var(--banner-h) minmax(0, 1fr) 76px;
+	}
+	.cats {
+		height: 76px;
+	}
+	.foot {
+		display: none;
+	}
+	.block, .empty {
+		height: 132px;
+	}
+	.title {
+		font-size: 20px;
+	}
+	.desc {
+		-webkit-line-clamp: 1;
+	}
+}
+
+/* 索引加载失败时的普通链接列表。 */
+.fallback .home {
+	display: block;
+	pointer-events: auto;
+	background: var(--bg);
+}
+.fallback .home > :not(.stage) {
+	display: none;
+}
+.fallback .cover,
+.fallback .ident {
+	visibility: hidden;
+}
+.fallback .stage {
+	overflow: auto;
+	height: 100%;
+	padding: 24px;
+	line-height: 2.5;
 }
 
 @media (prefers-reduced-motion: reduce) {

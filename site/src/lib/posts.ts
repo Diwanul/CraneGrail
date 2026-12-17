@@ -1,10 +1,9 @@
+import { createHash } from 'node:crypto';
 import { getCollection, type CollectionEntry } from 'astro:content';
 import config from '../site.generated';
+import { isArticle } from './post-rules';
 
 export type Post = CollectionEntry<'posts'>;
-
-/** About 就是 slug 为 about 的那篇普通文章；它多一个入口（主页头像），版式可以用 layout: about */
-export const ABOUT = 'about';
 
 /** 最后修改时间：有 updatedDate 用它，否则是发布日期。「新」按这个算 */
 export const lastModified = (p: Post) => p.data.updatedDate ?? p.data.pubDate;
@@ -15,20 +14,31 @@ export async function getSortedPosts(): Promise<Post[]> {
 	return posts.sort((a, b) => lastModified(b).valueOf() - lastModified(a).valueOf());
 }
 
-const known = new Set(config.categories.map((c) => c.id));
+const ordinary = new Set(config.categories.map((c) => c.id).filter((id) => !['latest', 'pinned', 'search'].includes(id)));
+export const postCategory = (category?: string) => category && ordinary.has(category) ? category : 'other';
 
-/**
- * 某个分类下的文章，主页每一格用它。
- *   pinned  site.json 的 pinned，按那里的顺序
- *   latest  全部文章，从新到旧
- *   other   没写分类、或者写的分类不在 categories 里的
- */
-export function postsInCategory(all: Post[], categoryId: string): Post[] {
-	if (categoryId === 'latest') return all;
-	if (categoryId === 'pinned') {
-		const bySlug = new Map(all.map((p) => [p.id, p]));
-		return config.pinned.map((s) => bySlug.get(s)).filter((p): p is Post => !!p);
-	}
-	if (categoryId === 'other') return all.filter((p) => !p.data.category || !known.has(p.data.category));
-	return all.filter((p) => p.data.category === categoryId);
+// 只在构建时汇总一次。开发时每次重新读，改文章后无需重启。
+async function buildIndex() {
+	const all = await getSortedPosts();
+	const posts = all.map((p) => ({
+		slug: p.id,
+		title: p.data.title,
+		desc: p.data.description ?? '',
+		date: lastModified(p).toISOString(),
+		category: postCategory(p.data.category),
+	}));
+	const slugs = new Set(posts.map((p) => p.slug));
+	const pinned = config.pinned.filter((slug) => slugs.has(slug));
+	const counts = new Map<string, number>();
+	for (const p of posts) counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+	counts.set('pinned', pinned.length);
+	counts.set('latest', posts.filter((p) => isArticle(p.slug)).length);
+	const data = { posts, pinned };
+	const json = JSON.stringify(data);
+	const version = createHash('sha256').update(json).digest('hex').slice(0, 16);
+	return { data, json, version, counts };
 }
+
+export type PostIndex = Awaited<ReturnType<typeof buildIndex>>['data'];
+let index: ReturnType<typeof buildIndex> | undefined;
+export const getPostIndex = () => import.meta.env.DEV ? buildIndex() : (index ??= buildIndex());
