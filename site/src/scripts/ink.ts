@@ -78,10 +78,10 @@ export class Ink {
 	private L: number;
 	private lead: number;
 	private origin: number | null;
-	/** 0 = 没写，1 = 写完 */
-	progress = 0;
+	/** 上次书写进度，变形途中没有对应的书写进度。 */
+	private progress: number | null = 0;
 
-	constructor(svg: SVGSVGElement, spec: StrokeSpec, cls = 'ink') {
+	constructor(svg: SVGSVGElement | SVGGElement, spec: StrokeSpec, cls = 'ink') {
 		const { pts, len } = sample(spec.segs);
 		this.pts = pts;
 		this.total = len[len.length - 1];
@@ -117,9 +117,37 @@ export class Ink {
 		// 一组笔画各有起止时间，尚未起笔和已写完的笔画无需逐帧重算路径。
 		if (p === this.progress) return;
 		this.progress = p;
+		this.el.setAttribute('d', path(this.outline(p)));
+	}
+
+	/** 按相同弧长比例配对两版轮廓。只在第一次换选时采样，反向也沿用这一对轮廓。 */
+	transitionTo(other: Ink) {
+		const steps = Math.max(this.pts.length, other.pts.length) - 1;
+		let a: Pt[] | undefined;
+		let b: Pt[] | undefined;
+		return (t: number) => {
+			if (t === 0 || t === 1) {
+				this.draw(1 - t);
+				other.draw(t);
+				return;
+			}
+			a ??= this.outline(1, steps);
+			b ??= other.outline(1, steps);
+			if (!a.length || !b.length) {
+				this.draw(1 - t);
+				other.draw(t);
+				return;
+			}
+			this.draw(0);
+			// 中间态由目标路径承载，下一次普通 draw 必须覆盖它。
+			other.progress = null;
+			other.el.setAttribute('d', path(a, b, t));
+		};
+	}
+
+	private outline(p: number, steps?: number): Pt[] {
 		if (!(this.total > 0.5) || this.pts.length < 2) {
-			this.el.setAttribute('d', '');
-			return;
+			return [];
 		}
 		// 已写出的弧长区间 [a, b]：单向时 a 固定在起点；双向时从 origin 向两头扩
 		let a: number;
@@ -132,16 +160,17 @@ export class Ink {
 			a = o * (1 - p);
 			b = o + (this.total - o) * p;
 		}
-		if (b - a < 0.5) {
-			this.el.setAttribute('d', '');
-			return;
-		}
+		if (b - a < 0.5) return [];
 		const step = this.total / (this.pts.length - 1);
 		const ss = [a];
-		for (let s = Math.ceil(a / step + 1e-6) * step; s < b; s += step) ss.push(s);
+		if (steps) {
+			for (let i = 1; i < steps; i++) ss.push(a + (b - a) * i / steps);
+		} else {
+			for (let s = Math.ceil(a / step + 1e-6) * step; s < b; s += step) ss.push(s);
+		}
 		ss.push(b);
-		const left: string[] = [];
-		const right: string[] = [];
+		const left: Pt[] = [];
+		const right: Pt[] = [];
 		for (const s of ss) {
 			let w: number;
 			if (this.origin === null) {
@@ -159,11 +188,22 @@ export class Ink {
 			const m = Math.hypot(nx, ny) || 1;
 			nx /= m;
 			ny /= m;
-			left.push(`${(P.x + nx * w).toFixed(2)},${(P.y + ny * w).toFixed(2)}`);
-			right.push(`${(P.x - nx * w).toFixed(2)},${(P.y - ny * w).toFixed(2)}`);
+			left.push({ x: P.x + nx * w, y: P.y + ny * w });
+			right.push({ x: P.x - nx * w, y: P.y - ny * w });
 		}
-		this.el.setAttribute('d', `M${left.join('L')}L${right.reverse().join('L')}Z`);
+		return left.concat(right.reverse());
 	}
+}
+
+function path(from: Pt[], to?: Pt[], t = 0) {
+	if (!from.length) return '';
+	return 'M' + from.map(({ x, y }, i) => {
+		if (to) {
+			x += (to[i].x - x) * t;
+			y += (to[i].y - y) * t;
+		}
+		return `${x.toFixed(2)},${y.toFixed(2)}`;
+	}).join('L') + 'Z';
 }
 
 /**
@@ -219,7 +259,7 @@ export class InkGroup {
 			const t0 = performance.now();
 			const frame = (now: number) => {
 				if (this.tok !== tok) return done();
-				const u = Math.min(1, (now - t0) / dur);
+				const u = Math.min(1, Math.max(0, (now - t0) / dur));
 				this.draw(g0 + (target - g0) * u);
 				if (u < 1) requestAnimationFrame(frame);
 				else done();

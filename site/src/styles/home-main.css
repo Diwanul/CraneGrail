@@ -41,9 +41,12 @@ html.show-home .home .rail {
 
 .banner {
 	position: relative;
+	/* 搜索框在顶栏内收缩，避免它撑宽整列并把返回按钮挤出视口。 */
+	min-width: 0;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: 12px;
 	/* 两侧按钮也收进居中栏里 */
 	padding: 0 calc(var(--ox) + 28px);
 }
@@ -66,11 +69,12 @@ html.show-home .home .rail {
 .side {
 	opacity: 0;
 }
-.search-btn {
+.search-btn,
+.reader-home {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	gap: calc(6 * var(--u));
-	height: calc(38 * var(--u));
 	padding: calc(8 * var(--u));
 	border: 0;
 	background: none;
@@ -81,14 +85,18 @@ html.show-home .home .rail {
 }
 .search-btn {
 	width: calc(38 * var(--u));
+	height: calc(38 * var(--u));
 }
+.reader-home[hidden],
 .search-close {
 	display: none;
 }
-.search-btn:hover {
+.search-btn:hover,
+.reader-home:hover {
 	background: rgba(255, 255, 255, 0.08);
 }
-.search-btn svg {
+.search-btn svg,
+.reader-home svg {
 	flex: none;
 	width: calc(22 * var(--u));
 	height: calc(22 * var(--u));
@@ -97,10 +105,28 @@ html.show-home .home .rail {
 	stroke-width: 1.5;
 	stroke-linecap: round;
 }
+.reader-home {
+	min-height: 44px;
+	font-family: var(--font-title);
+	font-size: 16px;
+	letter-spacing: 0.06em;
+	text-shadow: var(--text-shadow);
+}
+.reader-home svg {
+	stroke-linejoin: round;
+	filter: var(--ink-shadow);
+}
+.reader-home .home-label {
+	display: none;
+}
+html.reading .ident {
+	max-width: calc(100% - 296px);
+}
 
 /* 搜索：放大镜右侧延伸出一条线，线上方就是输入框 */
 .search {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: calc(6 * var(--u));
 }
@@ -455,6 +481,21 @@ html[data-stage='home'] .foot {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+.hint {
+	color: var(--fg-strong);
+	text-shadow: var(--text-shadow);
+}
+html.reading .home-hint,
+html:not(.reading) .read-hint,
+.search-hint {
+	display: none;
+}
+.banner:has(.search.open:focus-within) ~ .foot .hint > :not(.search-hint) {
+	display: none;
+}
+.banner:has(.search.open:focus-within) ~ .foot .search-hint {
+	display: inline;
+}
 .copy {
 	font-size: 0.68rem;
 	letter-spacing: 0.1em;
@@ -486,7 +527,7 @@ html[data-stage='home'] .foot {
 	}
 }
 
-/* 输入框展开时独占标题栏，避免和头像、名字抢位置。 */
+/* 输入框展开时隐藏中间的头像和名字，右侧返回按钮始终可用。 */
 @media (max-width: 1080px) {
 	html.searching .ident {
 		visibility: hidden;
@@ -535,6 +576,20 @@ html[data-stage='home'] .foot {
 	}
 	.search.open .search-field {
 		width: calc(100vw - 120px);
+	}
+	html.reading .ident {
+		max-width: calc(100% - 168px);
+	}
+	.reader-home {
+		font-size: 14px;
+		gap: 4px;
+		padding-inline: 6px;
+	}
+	.reader-home .back-label {
+		display: none;
+	}
+	.reader-home .home-label {
+		display: inline;
 	}
 	.block, .empty {
 		/* 围绕标示线放大时，右侧还要容纳角尖和阴影。 */
@@ -635,6 +690,7 @@ html[data-stage='home'] .foot {
 	.block,
 	.cat,
 	.foot,
+	.reader-home,
 	.search-field,
 	#search-input {
 		transition: none;

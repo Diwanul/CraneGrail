@@ -14,6 +14,14 @@ body {
 	color: var(--fg);
 	font-family: var(--font-body);
 	-webkit-font-smoothing: antialiased;
+	/* 阅读时保持箭头，隐藏插入竖线，仍允许拖选和复制正文。 */
+	cursor: default;
+	caret-color: transparent;
+}
+
+:read-write {
+	cursor: text;
+	caret-color: auto;
 }
 
 a {

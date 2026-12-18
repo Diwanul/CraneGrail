@@ -13,11 +13,12 @@ import { catIndex, cats, emphasize, emphasizeNow, jumpTo, markCat, slideTo } fro
 // 在主页里就地打开文章：背景、banner、头像、标示线都不动，只换内容区——
 //   收文章卡片（和切章节一样向左收过标示线）→ 章节行淡出 → 标示线拉长到底
 //   → 正文在线右边淡入，目录挂到线上。
-// 地址栏换成 /<slug>/（history.pushState），后退 / Esc / 点头像倒着放回主页。
+// 地址栏换成 /<slug>/（history.pushState），返回按钮、后退、Esc 和头像共用退出流程。
 // 文章 HTML 取自 /<slug>/ 这一页的 .reader-doc，和直达时看到的是同一份。
 
 export const readerEl = $('#reader');
 const tocEl = $('#toc');
+export const homeButton = $<HTMLButtonElement>('#reader-home');
 // 试看的框线跟随本次站内导航，刷新文章和返回列表都保留。
 const scheme = new URLSearchParams(location.search).get('frame');
 const preview = scheme ? '?frame=' + encodeURIComponent(scheme) : '';
@@ -81,6 +82,7 @@ function fillInfo(node: HTMLElement) {
 
 function focusReader() {
 	readerEl.inert = tocEl.inert = false;
+	homeButton.hidden = false;
 	// 退场卡片在本帧结束前仍可能是 activeElement。只保留用户主动移到搜索框的焦点。
 	if (!document.activeElement?.closest('#search')) readerEl.focus({ preventScroll: true });
 }
@@ -228,6 +230,8 @@ export const aboutNow = () => !!reading && isAbout(readerEl.querySelector<HTMLEl
 export async function closeArticle(pop = false) {
 	if (!reading || readBusy) return;
 	readBusy = true;
+	closeSearch();
+	homeButton.hidden = true;
 	// 直达正文时，无需等待或请求列表。首次返回主页再加载，失败则走普通首页。
 	if (!openedFromHome) {
 		if (!(await loadCatalog())) {

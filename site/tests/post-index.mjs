@@ -35,6 +35,20 @@ test('首页和每篇文章引用同一份索引，直达页不重复携带列�
 	}
 });
 
+test('首页隐藏返回按钮，直达文章和关于页时显示返回按钮并提供阅读快捷键', () => {
+	const home = read('index.html');
+	const { posts } = JSON.parse(read(boot(home).indexURL.slice(1)));
+	const button = (html) => html.match(/<button [^>]*id="reader-home"[^>]*>/)?.[0] ?? '';
+	assert.match(button(home), /\shidden\b/);
+	for (const slug of new Set(['about', ...posts.map((p) => p.slug)])) {
+		const page = read(slug + '/index.html');
+		assert.match(page, /<html [^>]*class="reading"/);
+		assert.match(button(page), /aria-label="[^"]+"/);
+		assert.doesNotMatch(button(page), /\shidden\b/);
+		assert.match(page, /class="read-hint"[^>]*data-zh="[^"]*翻页[^"]*滚动[^"]*Esc 回到主页"/);
+	}
+});
+
 test('分类按钮、计数和列表一一对应，空分类隐藏，空站保留入口', () => {
 	const home = read('index.html');
 	const { posts, pinned } = JSON.parse(read(boot(home).indexURL.slice(1)));

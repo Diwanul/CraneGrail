@@ -46,8 +46,9 @@ export function pair(half: Strand[]): Strand[] {
 }
 
 // 同一组笔画沿角的两臂展开。角附近保持笔尖的尺寸，远端随着实际边长延伸。
-export function arms(a: number, b: number, draw: (length: number) => Strand[]) {
-	return [...draw(a), ...draw(b).map((s) => ({
-		...s, pts: s.pts.map(({ x, y }) => ({ x: y, y: x })),
-	}))];
+export function arms(a: number, b: number, draw: (length: number) => Strand[]): Strand[] {
+	const vertical = draw(b).map((s) => ({
+		...s, vertical: true, pts: s.pts.map(({ x, y }) => ({ x: y, y: x })),
+	}));
+	return [...draw(a), ...vertical];
 }

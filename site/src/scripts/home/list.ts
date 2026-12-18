@@ -53,8 +53,7 @@ const cards = new WeakMap<HTMLElement, Card>();
 
 /**
  * 卡片的框：右上、右下两个角，左边一个挂在标示线上的标记（底边压在线上，尖朝左）。
- * 当前文章用双肋角和大标记，其余文章用简化角和小标记。两套都建好，
- * 按卡片当前是否选中写出其中一套（另一套画成 0）。
+ * 当前文章用双肋角和大标记，其余文章用简化角和小标记。换选时右角的共用笔画在两种轮廓之间过渡。
  * 坐标以卡片左上为原点；svg 比卡片大一圈，好让角尖伸出去。
  */
 function buildCard(el: HTMLElement): Card {
@@ -94,8 +93,6 @@ function setU(el: HTMLElement, u: number, selecting = false) {
 }
 
 const anims = new WeakMap<HTMLElement, object>();
-/** 正在被 layout() 补展开的卡片（滚进视窗时），免得每次 layout 都重开一遍动画 */
-const growing = new WeakSet<HTMLElement>();
 /** 把卡片的 u 从当前值动画到 target；新的调用会接管旧的 */
 function animU(el: HTMLElement, target: number, ms: number, delay = 0): Promise<void> {
 	const tok = {};
@@ -163,6 +160,7 @@ export function layout(l: HTMLElement) {
 	const minOff = Math.min(0, topOf(0) - viewTop);
 	off = Math.max(minOff, Math.min(off, Math.max(minOff, bottomOf(n - 1) - viewBot)));
 	scrollOf.set(l, off);
+	const open = l.dataset.open === '1';
 	items.forEach((el, i) => {
 		const k = i - sel;
 		const sc = k === 0 ? s : 1;
@@ -173,17 +171,14 @@ export function layout(l: HTMLElement) {
 		el.style.transform = T(0, y, sc);
 		el.style.opacity = vis ? (k === 0 ? '1' : '0.82') : '0';
 		const was = el.classList.contains('active');
+		// 同一列里刚滚进视窗的卡片先就位，再从普通框过渡。只有整列进场才从左侧起笔。
+		if (open && vis && isBlock(el) && el.dataset.u !== '1') setU(el, 1);
 		el.classList.toggle('active', k === 0);
 		if (was !== (k === 0) && isBlock(el) && el.dataset.u) {
-			setU(el, Number(el.dataset.u), vis && l.dataset.open === '1' && el.dataset.u === '1');
+			setU(el, Number(el.dataset.u), open && el.dataset.u === '1');
 		}
 		const a = el.querySelector('a');
 		if (a) a.tabIndex = k === 0 ? 0 : -1;
-		// 列表已经展开（不是在 park / 收回的过程中）时，滚进视窗的卡片还没展开过（u = 0），就地展开它
-		if (vis && isBlock(el) && l.dataset.open === '1' && Number(el.dataset.u ?? 0) < 1 && !growing.has(el)) {
-			growing.add(el);
-			animU(el, 1, d(760)).then(() => growing.delete(el));
-		}
 	});
 }
 

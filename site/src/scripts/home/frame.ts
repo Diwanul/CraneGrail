@@ -24,12 +24,14 @@ export type Strand = {
 	grow?: number;
 	lead?: number;
 	origin?: number;
+	/** 双臂角的横、竖笔分别配对，避免选中态新增的横笔挤占竖笔的位置。 */
+	vertical?: boolean;
 };
 
-export function place(svg: SVGSVGElement | SVGGElement, strands: Strand[], map: (q: Pt) => Pt, cls = 'ink', wk = 1): Plan[] {
+export function place(svg: SVGSVGElement | SVGGElement, strands: Strand[], map: (q: Pt) => Pt, cls = 'ink', wk = 1) {
 	return strands.map((s) => ({
 		ink: new Ink(
-			svg as SVGSVGElement,
+			svg,
 			{
 				segs: (s.curve ?? smooth)(s.pts.map(map)),
 				width: s.w * wk,
@@ -87,30 +89,66 @@ export function railStroke(svg: SVGSVGElement, x: number, top: number, foot: num
 	}], (q) => q);
 }
 
-/** 整幅构图在原位展开。笔画式的右角单独分组，跟随书写进度向右移动。 */
+/** 右角有两个独立的量。进出场控制书写和横移，换选只控制笔形。 */
+function cardCorners(svg: SVGSVGElement, w: number, h: number, morph: boolean) {
+	const right = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+	svg.appendChild(right);
+	const base = cardCorner(Math.min(w * .2, 150), h * .24);
+	const accent = activeCardCorner(Math.min(w * .36, 300), h * .24);
+	const off = new InkGroup();
+	const on = new InkGroup();
+	const shape = new InkGroup();
+	for (const dy of [1, -1] as const) {
+		const map = (q: Pt) => P(w - q.x, (dy === 1 ? 0 : h) + dy * q.y);
+		const normal = study.corner(base, -1, dy);
+		const selected = study.corner(accent, -1, dy);
+		const plain = place(right, normal, map);
+		const full = place(right, selected, map);
+		off.plans.push(...plain);
+		on.plans.push(...full);
+		if (!morph) continue;
+		// 同一臂上先画共用的主线，选中时才有的肋线和尖角排在后面。
+		let j = 0;
+		for (const [i, stroke] of full.entries()) {
+			if (normal[j] && normal[j].vertical === selected[i].vertical) {
+				const draw = plain[j++].ink.transitionTo(stroke.ink);
+				shape.plans.push({ ink: { draw }, from: 0, to: 1 });
+			} else {
+				// 保留错开的起笔时间，跟主线同时收锋，避免内肋一度长过主线。
+				shape.plans.push({ ...stroke, to: 1 });
+			}
+		}
+	}
+	return (active: boolean, progress: number, speed: number) => {
+		if (morph && speed && progress === 1) {
+			// 和 home-main.css 里卡片的位移、缩放同时结束。中途反向从当前形态接着走。
+			shape.to(Number(active), 340 / speed);
+			return;
+		}
+		shape.stop();
+		shape.g = Number(active);
+		(active ? off : on).draw(0);
+		(active ? on : off).draw(progress);
+		right.setAttribute('transform', `translate(${((1 - progress) ** 3 * (12 - w)).toFixed(1)} 0)`);
+	};
+}
+
+/** 左边标记沿用原有的书写时序，整幅构图试稿仍在原位展开。 */
 export function cardStrokes(svg: SVGSVGElement, w: number, h: number, inset: number) {
 	const art = artwork;
-	const right = art ? null : document.createElementNS('http://www.w3.org/2000/svg', 'g');
-	if (right) svg.appendChild(right);
+	const ms = study.selectionMs;
+	const corners = art ? null : cardCorners(svg, w, h, !!ms);
 	function paint(active: boolean) {
 		if (art) return new InkGroup(art.tile(svg, w, h, inset, active, false));
-		const spec = active
-			? activeCardCorner(Math.min(w * .36, 300), h * .24)
-			: cardCorner(Math.min(w * .2, 150), h * .24);
-		return new InkGroup([
-			...placeCorner(right!, spec, w, 0, -1, 1),
-			...placeCorner(right!, spec, w, h, -1, -1),
-			...place(svg, marker(active ? 'big' : 'small'), (q) => P(-inset + q.x, h * .5 + q.y)),
-		]);
+		return new InkGroup(place(svg, marker(active ? 'big' : 'small'), (q) => P(-inset + q.x, h * .5 + q.y)));
 	}
 	const on = paint(true);
 	const off = paint(false);
-	const ms = study.selectionMs;
 	return (active: boolean, progress: number, speed = 0) => {
+		corners?.(active, progress, speed);
 		const show = active ? on : off;
 		const hide = active ? off : on;
-		// 只有整张已经展开时才单独换笔。折叠、重排、减少动态效果时直接接管当前帧。
-		if (ms && speed > 0 && progress === 1 && right) {
+		if (ms && speed > 0 && progress === 1 && corners) {
 			hide.to(0, ms * .52 / speed);
 			show.to(1, ms / speed);
 			return;
@@ -119,6 +157,5 @@ export function cardStrokes(svg: SVGSVGElement, w: number, h: number, inset: num
 		show.stop();
 		if (hide.g) hide.draw(0);
 		show.draw(progress);
-		right?.setAttribute('transform', `translate(${((1 - progress) ** 3 * (12 - w)).toFixed(1)} 0)`);
 	};
 }

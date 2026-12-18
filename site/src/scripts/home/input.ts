@@ -4,7 +4,7 @@ import { ident, S } from './core';
 import { canSlide, dialog, nextSlide, onEdge } from './cover';
 import { blocksOf, layout, lists, stageEl } from './list';
 import { activeLink, move, phase, switchCat } from './navigation';
-import { openArticle, closeArticle, glide, jump, readBusy, readerEl, reading } from './reading';
+import { openArticle, closeArticle, glide, homeButton, jump, readBusy, readerEl, reading } from './reading';
 import { openSearch } from './search';
 import { save } from './session';
 import { cats, neighbor } from './track';
@@ -59,6 +59,8 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 		else if (k === 'Escape') handled(backToCover);
 		else if (k === '/') handled(openSearch);
 	});
+
+	homeButton.addEventListener('click', () => closeArticle());
 
 	// 封面上点头像或名字 = 进主页；主页上点头像 = 进 About（回封面用 Esc）
 	ident.addEventListener('click', () => {

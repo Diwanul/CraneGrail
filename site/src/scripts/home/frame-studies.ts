@@ -7,7 +7,7 @@ export interface FrameStudy {
 	pendant: () => Strand[];
 	marker: (level: Level) => Strand[];
 	railWeight?: number;
-	/** 已展开的文章切换选中项时，按笔顺重写所需毫秒。 */
+	/** 已展开的文章切换选中项时，左侧标记的书写时长。 */
 	selectionMs?: number;
 }
 type Point = [number, number];

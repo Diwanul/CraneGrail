@@ -151,6 +151,13 @@ const boot = {
 						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 					</button>
 				</form>
+				<button class="reader-home" id="reader-home" type="button" hidden={!open} aria-label={t(UI.back)} aria-keyshortcuts="Escape" {...trLabel(UI.back)}>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M2.5 11 12 3l9.5 8M5 9v11h5v-6h4v6h5V9" />
+					</svg>
+					<span class="back-label" {...tr(UI.back)}>{t(UI.back)}</span>
+					<span class="home-label" {...tr(UI.home)}>{t(UI.home)}</span>
+				</button>
 			</header>
 
 			<main class="stage" id="stage">
@@ -201,7 +208,11 @@ const boot = {
 			</nav>
 
 			<footer class="foot">
-				<p class="hint" id="hint" aria-hidden="true" {...tr(UI.hint)}>{t(UI.hint)}</p>
+				<p class="hint" id="hint" aria-hidden="true">
+					<span class="home-hint" {...tr(UI.hint)}>{t(UI.hint)}</span>
+					<span class="read-hint" {...tr(UI.readHint)}>{t(UI.readHint)}</span>
+					<span class="search-hint" {...tr(UI.searchHint)}>{t(UI.searchHint)}</span>
+				</p>
 				{copyright && (copyright.zh || copyright.en) && <p class="copy" {...tr(copyright)}>{t(copyright)}</p>}
 			</footer>
 		</div>
