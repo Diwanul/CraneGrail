@@ -1,10 +1,31 @@
 # CraneGrail
 
-一个游戏 UI 风格的个人博客框架：对话框式的封面幻灯片、横向章节环和纵向文章列组成的主页、在主页里就地展开的阅读页。
-所有框线都是脚本按元素尺寸实时生成的手写笔画。纯静态站点，基于 [Astro](https://astro.build)。
+一个受游戏界面启发的静态博客主题，基于 [Astro](https://astro.build)。从封面对白进入主页，横向切换章节，纵向选择文章，打开后在原处阅读。框线随界面尺寸逐笔绘制。
 
-**代码与内容完全分离。** 仓库里只有框架和一份能跑通的示例内容（`content.example/`）；
-你的文章、图片、字体和配置放在独立的 `content/` 目录里，它不进版本控制。
+**[体验 CraneGrail](https://cranegrail.diwanul.xyz/)** · [阅读《荷塘月色》](https://cranegrail.diwanul.xyz/hetang-yuese/) · [试读 Markdown 与公式](https://cranegrail.diwanul.xyz/markdown-test/) · [关于页](https://cranegrail.diwanul.xyz/about/)
+
+[![CraneGrail 主页，置顶列表选中《荷塘月色》，下方为横向章节环](docs/screenshots/home.png)](https://cranegrail.diwanul.xyz/)
+
+<details>
+<summary>查看封面、阅读页和关于页截图</summary>
+
+**封面** · 每次打开新标签页时随机排列幻灯片。点击对白或按 Enter 进入主页。
+
+[![封面对话框，台词和出处由左右对称的 N4 框线环绕](docs/screenshots/cover.png)](https://cranegrail.diwanul.xyz/)
+
+**阅读页** · 左侧标示线同时显示小节目录与阅读进度。按 Esc 回到刚才选中的文章。
+
+[![《荷塘月色》阅读页，左侧目录标出当前可见的小节，底部显示分类和日期](docs/screenshots/reading.png)](https://cranegrail.diwanul.xyz/hetang-yuese/)
+
+**关于页** · 点击顶栏头像展开作者介绍和站外链接。
+
+[![关于页卷首，头像两侧排列作者与博客名称，下方是社交链接和正文](docs/screenshots/about.png)](https://cranegrail.diwanul.xyz/about/)
+
+</details>
+
+在线示例和截图使用仓库里的 [`content.example/`](content.example/)，保留示例封面和系统字体。
+
+**代码与内容分离。** 你的文章、图片、字体和配置放在独立的 `content/` 目录里，它不进版本控制。
 
 ## 特性
 
@@ -14,6 +35,7 @@
   一个滑动框标出这一屏读到哪里。直接打开或刷新文章地址也是同一个外壳。
 - **About**：就是 `posts/about.md` 这篇普通文章，主页头像是它的额外入口；可选 `layout: about` 版式：banner 上的头像和名字飞下来放大成卷首，称号、座右铭、图标链接依次淡入。
 - **折叠块**：`:::fold[标题] … :::`，展开 / 收起带动画。
+- **数学公式** · Markdown 和 MDX 支持[行内与独立公式](CONTENT.md#数学公式)。构建时用 KaTeX 排版，RSS 保留 MathML。
 - **语言**：目前只有中文界面。配置里的文字仍然可以写 `{ zh, en }` 两版（英文模式暂时关闭，字段保留以便恢复）。
 - **字体**：中西文字体分别配置、自动混排；构建时按全站实际用到的字裁成小 woff2。
 - **搜索**：标题、简介、分类名的本地搜索，结果作为一个临时章节滑进环里。
