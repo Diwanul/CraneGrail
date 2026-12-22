@@ -13,10 +13,24 @@ const pins = new Set<string>();
 let searchable: Entry[] = [];
 let pending: Promise<boolean> | undefined;
 
-async function load() {
-	const response = await fetch(boot.indexURL, { signal: AbortSignal.timeout(15000) });
-	if (!response.ok) throw new Error('文章索引加载失败');
-	const { posts, pinned }: PostIndex = await response.json();
+async function load(signal?: AbortSignal) {
+	const controller = new AbortController();
+	const abort = () => controller.abort();
+	const timer = window.setTimeout(abort, 15000);
+	signal?.addEventListener('abort', abort, { once: true });
+	let data: PostIndex;
+	try {
+		const response = await fetch(boot.indexURL, { signal: controller.signal });
+		if (!response.ok) throw new Error('文章索引加载失败');
+		data = await response.json();
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener('abort', abort);
+	}
+	if (controller.signal.aborted) throw new Error('文章索引加载已取消');
+	const { posts, pinned } = data;
+	groups.clear();
+	pins.clear();
 	const bySlug = new Map(posts.map((p) => [p.slug, p]));
 	searchable = posts;
 	groups.set('latest', posts.filter((p) => isArticle(p.slug)));
@@ -26,15 +40,20 @@ async function load() {
 		if (!groups.has(p.category)) groups.set(p.category, []);
 		groups.get(p.category)!.push(p);
 	}
-	$('#post-links')?.remove();
 	return true;
 }
 
-export function loadCatalog() {
-	return pending ??= load().catch(() => {
-		pending = undefined;
+export function loadCatalog(signal?: AbortSignal) {
+	if (pending) return pending;
+	const request: Promise<boolean> = load(signal).catch(() => {
+		if (pending === request) pending = undefined;
 		return false;
 	});
+	pending = request;
+	signal?.addEventListener('abort', () => {
+		if (pending === request) pending = undefined;
+	}, { once: true });
+	return request;
 }
 
 export const searchEntries = () => searchable;

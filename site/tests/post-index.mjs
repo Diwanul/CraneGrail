@@ -22,6 +22,9 @@ test('首页和每篇文章引用同一份索引，直达页不重复携带列�
 	assert.equal(slugs.size, posts.length);
 	assert.ok(pinned.every((slug) => slugs.has(slug)));
 	const links = home.match(/<ol id="post-links"[^>]*>(.*?)<\/ol>/s)[1];
+	assert.doesNotMatch(home, /id="(?:post-links|home)"[^>]*\b(?:inert|hidden)\b/);
+	assert.equal(home.includes('id="back-cover"'), boot(home).slides.length > 0);
+	assert.equal(/class="home-hint"[^>]*Esc 封面/.test(home), boot(home).slides.length > 0);
 	assert.equal((links.match(/<a href=/g) ?? []).length, posts.length);
 	assert.ok(!('search' in boot(home)));
 	for (const post of posts) {
@@ -30,6 +33,8 @@ test('首页和每篇文章引用同一份索引，直达页不重复携带列�
 		const page = boot(html);
 		assert.equal(page.open, post.slug);
 		assert.equal(page.indexURL, indexURL);
+		assert.match(html, /<a class="plain-home" href="\/"/);
+		assert.doesNotMatch(html, /id="reader"[^>]*\binert\b/);
 		assert.ok(!('search' in page));
 		assert.doesNotMatch(html, /id="post-links"|<li class="block" data-slug=/);
 	}

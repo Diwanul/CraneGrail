@@ -2,6 +2,7 @@
 import { $, d, EASE_IN, root, run, S } from './core';
 import { type Entry, renderList, searchEntries } from './catalog';
 import { lists } from './list';
+import { cancelLoad } from './load';
 import { focusActive, showResults } from './navigation';
 import { searchCard } from './track';
 
@@ -12,6 +13,7 @@ let sOpen = false;
 
 export function openSearch() {
 	if (S.stage !== 'home' || sOpen) return;
+	cancelLoad();
 	// 搜索框在 banner 上，阅读时也点得到：先倒着放回主页，搜索结果才有地方显示
 	sOpen = true;
 	root.classList.add('searching');
@@ -72,11 +74,11 @@ export function restoreSearch() {
 	fillSearch(S.query);
 }
 
-export function bindSearch(returnHome: () => Promise<void>) {
+export function bindSearch(returnHome: () => Promise<boolean>) {
 	async function submitSearch() {
 		const q = sInput.value.trim();
 		if (!q || S.stage !== 'home' || S.entering) return;
-		await returnHome();
+		if (!(await returnHome())) return;
 		S.query = q;
 		fillSearch(q);
 		S.selBy.search = 0;

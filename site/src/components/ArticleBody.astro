@@ -25,7 +25,7 @@ const home = postCategory(category);
 
 <section class:list={['reader-doc', { about }]} data-slug={slug} data-title={title} data-cat={home}>
 	{/* 正文前不放标题和日期：它们写在章节卡片右边（脚本把 .doc-info 挪过去）。要标题就在 markdown 里写 # */}
-	<div class="doc-info" hidden>
+	<div class="doc-info">
 		<span class="info-title">{title}</span>
 		{
 			!plain && pubDate && (

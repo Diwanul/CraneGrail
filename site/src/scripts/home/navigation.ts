@@ -105,7 +105,8 @@ export const activeLink = () => lists[S.catI].querySelector<HTMLAnchorElement>('
 export function focusActive() {
 	if (S.stage !== 'home' || document.activeElement === $('#search-input')) return;
 	const a = activeLink();
-	if (a && (document.activeElement === document.body || document.activeElement === avatarBtn || home.contains(document.activeElement))) a.focus({ preventScroll: true });
+	if (a && (document.activeElement === document.body || document.activeElement === avatarBtn ||
+		home.contains(document.activeElement) || document.activeElement?.closest('#load-notice'))) a.focus({ preventScroll: true });
 }
 
 export function showResults() {

@@ -233,8 +233,8 @@ export async function blocksIn(l: HTMLElement) {
 		visible(l).map((el, i) => {
 			if (!isBlock(el)) return run(el, [{ opacity: 0 }, { opacity: 1 }], d(300));
 			el.style.opacity = el.classList.contains('active') || Number(el.dataset.y) >= 0 ? el.style.opacity : '0';
-			// 依次出现：上一篇展开到 40% 时下一篇才开始
-			return animU(el, 1, d(760), d(i * 760 * 0.4));
+			// 单张的行笔速度不变，相邻卡片错开起笔。高屏也不必等完整一列。
+			return animU(el, 1, d(760), d(Math.min(i, 5) * 80));
 		}),
 	);
 	l.dataset.open = '1';

@@ -13,7 +13,7 @@
 
 import { Ink, InkGroup, type Plan, smooth } from '../ink';
 import { artwork, dialogCorner, pendant, P, place, placeCorner } from './frame';
-import { $, $$, avatarBtn, boot, cover, d, dc, EASE_IN, halt, reduce, root, run, S, wait } from './core';
+import { $, $$, avatarBtn, boot, cover, d, dc, EASE_IN, halt, motion, reduce, root, run, S, wait } from './core';
 import { save } from './session';
 
 export const dialog = $('#dialog');
@@ -71,12 +71,6 @@ export function initSlide(saved: number | null) {
 	}
 	pos = saved !== null && deck.includes(saved) ? deck.indexOf(saved) : 0;
 	S.slideI = deck[pos] ?? 0;
-}
-
-function step(dir: 1 | -1) {
-	if (N < 2) return 0;
-	pos = (pos + dir + N) % N;
-	return deck[pos];
 }
 
 // ---------------------------------------------------------------- 头像位置
@@ -225,9 +219,46 @@ function preload(i: number) {
 	img.draggable = false;
 	img.style.setProperty('--zoom', String(zoom));
 	if (sizes) img.sizes = sizes;
-	if (srcset) img.srcset = srcset;
+	if (srcset) {
+		// 缓存过期或变体暂时不可用时仍能显示原图。
+		img.addEventListener('error', () => {
+			if (img.srcset) img.removeAttribute('srcset');
+		}, { once: true });
+		img.srcset = srcset;
+	}
 	img.src = src;
 	return img;
+}
+
+async function decodeImage(img: HTMLImageElement, timeout: number) {
+	let timer = 0;
+	const variant = !!img.srcset;
+	const decoded = img.decode().catch(async (error) => {
+		if (!variant) throw error;
+		// 浏览器可能先拒绝 decode()，再触发 error。两种顺序都等原图重新解码。
+		img.removeAttribute('srcset');
+		await img.decode();
+	});
+	try {
+		return await Promise.race([
+			decoded.then(() => true, () => false),
+			new Promise<false>((resolve) => { timer = window.setTimeout(() => resolve(false), timeout); }),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** 损坏的封面不能卡住整副牌。整次切换共用超时，期间不动正在显示的图和文字。 */
+async function findSlide(my: number, dir: 1 | -1, first = false) {
+	const until = performance.now() + 12000;
+	for (let offset = first ? 0 : 1; offset < N; offset++) {
+		const remaining = until - performance.now();
+		if (remaining <= 0 || gen !== my) return;
+		const next = (pos + dir * offset + N) % N;
+		const img = preload(deck[next]);
+		if (await decodeImage(img, remaining)) return { img, next };
+	}
 }
 
 function layer(el: HTMLElement, img: HTMLImageElement, z: number) {
@@ -245,7 +276,6 @@ export function showBgInstant(i: number) {
 
 /** 第一次进来：从全黑开始，从头像处显现出第一张 */
 async function bgFirst(img: HTMLImageElement) {
-	await img.decode().catch(() => {});
 	const el = bgs[front];
 	layer(el, img, 2);
 	el.classList.add('m-in');
@@ -254,8 +284,7 @@ async function bgFirst(img: HTMLImageElement) {
 }
 
 /** 交叉淡化：下一张先铺在下面，当前这张从头像处开始向外淡出，露出下一张 */
-async function crossfade(img: HTMLImageElement) {
-	await img.decode().catch(() => {});
+async function crossfade(img: HTMLImageElement, next: number) {
 	const top = bgs[front];
 	const under = bgs[front ^ 1];
 	layer(under, img, 1);
@@ -270,10 +299,16 @@ async function crossfade(img: HTMLImageElement) {
 	top.replaceChildren();
 	under.style.zIndex = '2';
 	front ^= 1;
+	// 开始淡化后一定走完。只有前景真正更换时才一起推进牌序、台词和会话。
+	pos = next;
+	S.slideI = deck[pos];
+	save();
 }
 
 /** 封面进主页：黑色从头像处铺开，只铺到「较暗」 */
 async function veilDim() {
+	halt(veil);
+	veil.classList.remove('m-out');
 	const v = 1 - boot.dim;
 	veil.classList.add('m-in');
 	await run(veil, [{ '--r': '-18%', opacity: 0 }, { opacity: v, offset: 0.35 }, { '--r': '100%', opacity: v }], d(760), { easing: 'ease-out' });
@@ -282,10 +317,11 @@ async function veilDim() {
 }
 
 /** 主页回封面：从头像处把暗色揭开 */
-async function veilLift() {
+async function veilLift(my: number) {
 	const v = Number(veil.style.opacity) || 1 - boot.dim;
 	veil.classList.add('m-out');
 	await run(veil, [{ '--r': '-18%', opacity: v }, { opacity: v, offset: 0.55 }, { '--r': '100%', opacity: 0 }], d(820), { easing: 'ease-out' });
+	if (my !== gen) return;
 	veil.classList.remove('m-out');
 	veil.style.opacity = '0';
 }
@@ -299,12 +335,13 @@ export function veilInstant() {
 let timer = 0;
 export function schedule() {
 	clearTimeout(timer);
-	if (S.stage === 'cover' && phase === 'idle' && N > 1 && !document.hidden) {
+	if (!reduce && S.stage === 'cover' && phase === 'idle' && N > 1 && !document.hidden) {
 		timer = window.setTimeout(() => nextSlide(1), boot.interval);
 	}
 }
 export const unschedule = () => clearTimeout(timer);
 document.addEventListener('visibilitychange', () => (document.hidden ? unschedule() : schedule()));
+motion.addEventListener('change', schedule);
 
 /** 背景换完以后就能再切 */
 export const canSlide = () => S.stage === 'cover' && N > 1 && (phase === 'idle' || phase === 'text');
@@ -335,29 +372,37 @@ export async function nextSlide(dir: 1 | -1) {
 	unschedule();
 	const my = ++gen;
 	const alive = () => gen === my;
-	const n = step(dir);
-	S.slideI = n;
-	save();
-	const img = preload(n);
 	phase = 'front';
 	refreshEdge(); // 切换中暗影和箭头先收起来
+	// 慢图先等解码，失败时仍能读原来的台词。旧请求即使晚到也不动背景。
+	const slide = await findSlide(my, dir);
+	if (!alive()) return;
+	if (!slide) {
+		await showText(S.slideI, my);
+		return;
+	}
 	await textOut(d(300));
 	if (!alive()) return;
 	await frameG.to(0, d(560), reduce);
 	if (!alive()) return;
 	phase = 'fade';
-	await crossfade(img);
+	await crossfade(slide.img, slide.next);
 	if (!alive()) return;
-	await showText(n, my);
+	await showText(S.slideI, my);
 }
 
 /** 第一次从站外进来：全黑、只有头像和名字，然后从头像处显现第一张 */
 export async function firstCover(ident: HTMLElement) {
 	const my = ++gen;
-	const img = preload(S.slideI);
-	await run(ident, [{ opacity: 0 }, { opacity: 1 }], d(600));
 	phase = 'fade';
-	await bgFirst(img);
+	const [slide] = await Promise.all([findSlide(my, 1, true), run(ident, [{ opacity: 0 }, { opacity: 1 }], d(600))]);
+	if (gen !== my) return;
+	if (slide) {
+		pos = slide.next;
+		S.slideI = deck[pos];
+		save();
+		await bgFirst(slide.img);
+	}
 	if (gen !== my) return;
 	await showText(S.slideI, my);
 }
@@ -373,15 +418,17 @@ export async function coverOut() {
 	++gen;
 	phase = 'idle';
 	refreshEdge();
+	if (!bgs[front].firstElementChild) showBgInstant(S.slideI);
+	const dim = veilDim();
 	await textOut(d(260));
 	await frameG.to(0, d(480), reduce);
-	await Promise.all([veilDim(), fading ?? Promise.resolve()]);
+	await Promise.all([dim, fading]);
 }
 
 export async function coverIn() {
 	const my = ++gen;
 	phase = 'fade';
-	await veilLift();
+	await veilLift(my);
 	if (gen !== my) return;
 	await showText(S.slideI, my);
 	if (gen === my) nextBtn.focus({ preventScroll: true });

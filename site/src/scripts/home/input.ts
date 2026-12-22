@@ -1,7 +1,8 @@
 // 键盘、鼠标、滚轮和触屏共用同一组导航动作。
 import { ABOUT } from '../../lib/post-rules';
-import { ident, S } from './core';
+import { ident, root, S } from './core';
 import { canSlide, dialog, nextSlide, onEdge } from './cover';
+import { cancelLoad } from './load';
 import { blocksOf, layout, lists, stageEl } from './list';
 import { activeLink, move, phase, switchCat } from './navigation';
 import { openArticle, closeArticle, glide, homeButton, jump, readBusy, readerEl, reading } from './reading';
@@ -18,10 +19,15 @@ function open() {
 
 export function bindInput(enterHome: () => void, backToCover: () => void) {
 	addEventListener('keydown', (e) => {
+		if (root.dataset.stage === 'boot' || root.classList.contains('fallback')) return;
 		if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
 		const k = e.key;
 		const target = e.target;
 		if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
+		if (k === 'Escape' && cancelLoad()) {
+			e.preventDefault();
+			return;
+		}
 		if (S.stage === 'cover') {
 			if (k === 'Enter' || k === ' ' || k === 'ArrowDown' || k === 'PageDown') {
 				e.preventDefault();
@@ -49,6 +55,7 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 			}
 			return;
 		}
+		if (k.startsWith('Arrow') || k === '/') cancelLoad();
 		if (k === 'ArrowRight') handled(() => switchCat(neighbor(S.catI, 1), 1));
 		else if (k === 'ArrowLeft') handled(() => switchCat(neighbor(S.catI, -1), -1));
 		else if (k === 'ArrowDown') handled(() => move(1));
@@ -61,12 +68,18 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 	});
 
 	homeButton.addEventListener('click', () => closeArticle());
+	document.getElementById('back-cover')?.addEventListener('click', () => {
+		if (readBusy || reading) return;
+		cancelLoad();
+		backToCover();
+	});
 
 	// 封面上点头像或名字 = 进主页；主页上点头像 = 进 About（回封面用 Esc）
 	ident.addEventListener('click', () => {
 		if (S.stage === 'cover') enterHome();
 		else if (S.stage === 'home') {
-			if (reading) closeArticle();
+			if (cancelLoad()) return;
+			if (reading || readBusy) closeArticle();
 			else {
 				save();
 				openArticle(`/${ABOUT}/`);
@@ -88,6 +101,7 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 	cats.forEach((c, i) =>
 		c.addEventListener('click', () => {
 			if (reading || readBusy) return;
+			cancelLoad();
 			const here = cats[S.catI].getBoundingClientRect().left;
 			switchCat(i, c.getBoundingClientRect().left >= here ? 1 : -1);
 		}),
@@ -104,6 +118,7 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 		if (idx < 0) return;
 		const id = l.dataset.cat!;
 		if (idx !== (S.selBy[id] ?? 0)) {
+			cancelLoad();
 			S.selBy[id] = idx;
 			layout(l);
 			save();
@@ -137,6 +152,7 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 			wheelAcc += dy;
 			const n = Math.trunc(wheelAcc / WHEEL_STEP);
 			if (!n) return;
+			cancelLoad();
 			wheelAcc -= n * WHEEL_STEP;
 			const s = Math.sign(n) as 1 | -1;
 			if ((e.target as HTMLElement).closest('#cats')) {
@@ -171,6 +187,7 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 				if (!horiz && dy < 0) enterHome();
 				else if (horiz && canSlide()) nextSlide(dx < 0 ? 1 : -1);
 			} else if (S.stage === 'home') {
+				cancelLoad();
 				if (horiz) switchCat(neighbor(S.catI, dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
 				else move(dy < 0 ? 1 : -1);
 			}

@@ -1,10 +1,11 @@
 // 组装各模块，负责启动、封面与主页之间的过渡、尺寸变化。
 import { applyLang } from './i18n';
-import { $, $$, boot, catsEl, d, EASE_IN, home, ident, root, run, S, setStage, wait } from './home/core';
+import { $$, boot, catsEl, d, EASE_IN, home, ident, root, run, S, setStage, wait } from './home/core';
 import { ensureList, loadCatalog } from './home/catalog';
-import { buildFrame, buildNext, coverHidden, coverIn, coverOut, firstCover, hasCover, initSlide, placeIdent, redrawCover } from './home/cover';
+import { buildFrame, buildNext, coverHidden, coverIn, coverOut, firstCover, hasCover, initSlide, placeIdent, redrawCover, schedule, unschedule } from './home/cover';
 import { setFrameStudy } from './home/frame';
 import { bindInput } from './home/input';
+import { waitForPage } from './home/load';
 import { blocksIn, blocksOut, buildRail, cardsInstant, layout, lists, noTrans, park, railGrow, railInstant, railShrink, rebuildCards } from './home/list';
 import { focusActive, phase } from './home/navigation';
 import { aboutNow, closeArticle, readBusy, readCat, reading, startReading } from './home/reading';
@@ -35,34 +36,56 @@ async function bannerOut() {
 
 let ready: Promise<boolean> | undefined;
 
+function fallback() {
+	setStage('busy');
+	root.classList.add('fallback');
+	home.inert = false;
+}
+
 async function prepareHome() {
-	if (!(await loadCatalog())) {
-		// 索引不可用时，保留静态首页的文章链接。
-		setStage('busy');
-		root.classList.add('fallback');
-		$('#post-links').hidden = false;
-		home.inert = false;
-		return false;
-	}
+	if (!(await loadCatalog())) return false;
 	restoreSearch();
 	ensureList(S.catI);
 	return true;
 }
 
+/** 刷新或站内返回时，索引尚未就绪也能浏览静态列表。 */
+function restoreHome() {
+	if (!saved || boot.open) return false;
+	const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+	if (nav?.type === 'reload' || nav?.type === 'back_forward') return true;
+	try {
+		return !!document.referrer && new URL(document.referrer).origin === location.origin;
+	} catch {
+		return false;
+	}
+}
+
 async function enterHome() {
 	if (S.stage !== 'cover') return;
 	setStage('busy');
-	if (ready && !(await ready)) return;
+	unschedule();
+	if (ready) {
+		const ok = await waitForPage('/', async () => ({ indexed: await ready }), enterHome, () => {
+			if (!hasCover) return fallback();
+			setStage('cover');
+			schedule();
+		});
+		if (!ok) return;
+		if (!ok.indexed) return fallback();
+		ready = undefined;
+	}
 	S.entering = true;
 	const L = lists[S.catI];
 	park(L);
-	if (hasCover) await coverOut();
+	const dim = hasCover ? coverOut() : Promise.resolve();
+	if (hasCover) await wait(d(330));
 	setStage('home');
-	await bannerIn();
-	home.inert = false;
+	const banner = bannerIn();
 	root.classList.add('show-home');
-	await railGrow();
-	await blocksIn(L);
+	await wait(d(150));
+	await Promise.all([dim, banner, railGrow(), blocksIn(L)]);
+	home.inert = false;
 	noTrans(L, false);
 	S.entering = false;
 	focusActive();
@@ -102,29 +125,37 @@ function instantHome() {
 }
 
 let resizeT = 0;
+function resizeHome() {
+	if (root.dataset.stage === 'boot' || root.classList.contains('fallback')) return;
+	// 转屏可能恰好落在收框或滑动中途。等过渡结束再按最终尺寸重建整套框线。
+	if (S.stage === 'busy' || S.entering || phase !== 'idle' || readBusy) {
+		resizeT = window.setTimeout(resizeHome, 120);
+		return;
+	}
+	// 阅读时展示文章所属的分类。S.catI 仍指向返回主页时要恢复的那一列。
+	const current = readCat >= 0 ? readCat : S.catI;
+	jumpTo(current);
+	buildCatFrames();
+	markCat(current);
+	emphasizeNow(current);
+	buildRail(railFoot());
+	railInstant(S.stage === 'home' && !aboutNow() ? 1 : 0);
+	if (reading) {
+		reading.build();
+		return;
+	}
+	const L = lists[S.catI];
+	noTrans(L, true);
+	layout(L);
+	rebuildCards(L);
+	requestAnimationFrame(() => noTrans(L, false));
+}
+
 addEventListener('resize', () => {
 	clearTimeout(resizeT);
 	resizeT = window.setTimeout(() => {
 		redrawCover();
-		if (S.stage === 'busy' || phase !== 'idle') return;
-		// 阅读时展示文章所属的分类。S.catI 仍指向返回主页时要恢复的那一列。
-		const current = readCat >= 0 ? readCat : S.catI;
-		jumpTo(current);
-		buildCatFrames();
-		markCat(current);
-		emphasizeNow(current);
-		buildRail(railFoot());
-		railInstant(S.stage === 'home' && !aboutNow() ? 1 : 0);
-		if (reading) {
-			reading.build();
-			return;
-		}
-		if (readBusy) return;
-		const L = lists[S.catI];
-		noTrans(L, true);
-		layout(L);
-		rebuildCards(L);
-		requestAnimationFrame(() => noTrans(L, false));
+		resizeHome();
 	}, 120);
 });
 
@@ -162,6 +193,7 @@ async function start() {
 	bindSearch(async () => {
 		while (readBusy) await wait(30);
 		if (reading) await closeArticle();
+		return !reading && !readBusy;
 	});
 	// 站内回来接着用原来那张；第一次进来随机挑一张
 	const back = saved && Number.isInteger(saved.slide) && saved.slide >= 0 && saved.slide < boot.slides.length;
@@ -169,8 +201,12 @@ async function start() {
 	S.shownI = S.catI;
 	// 封面图与索引并行加载。恢复搜索时，在初始化章节环之前预留第 0 格。
 	if (S.query) searchCard.hidden = false;
-	if (!boot.open) ready = prepareHome();
+	if (!boot.open) ready = prepareHome().catch(() => false);
+	const restore = restoreHome();
+	if (restore && !(await ready)) return fallback();
 	lists.forEach((x, i) => (x.hidden = i !== S.catI));
+	home.inert = true;
+	setStage('busy');
 	placeIdent();
 	buildFrame();
 	buildNext();
@@ -180,21 +216,11 @@ async function start() {
 	emphasizeNow(S.catI);
 	buildRail(railFoot());
 
-	// 刷新、浏览器后退、从本站页面回来：直接回到原位，不放封面
-	const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-	const type = nav?.type ?? 'navigate';
-	let fromSite = false;
-	try {
-		fromSite = !!document.referrer && new URL(document.referrer).origin === location.origin;
-	} catch {
-		/* 非法 referrer */
-	}
 	if (boot.open) {
 		// 文章页（/<slug>/、/about/）：文章已经在阅读区里，直接摆成主页 + 阅读模式，不放封面
 		instantHome();
 		startReading();
-	} else if (saved && (type === 'reload' || type === 'back_forward' || fromSite)) {
-		if (!(await ready)) return;
+	} else if (restore) {
 		instantHome();
 	} else if (!hasCover) {
 		setStage('cover');
@@ -205,4 +231,7 @@ async function start() {
 	}
 	save();
 }
-start();
+start().catch((error) => {
+	console.error(error);
+	fallback();
+});

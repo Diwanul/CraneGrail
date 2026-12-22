@@ -15,6 +15,7 @@ import { UI } from '../../lib/ui';
 export type { Lang };
 export type Loc = Record<Lang, string>;
 export type Boot = {
+	home: { title: string; description: string; url: string };
 	slides: (Omit<Slide, 'image'> & { src: string; srcset?: string; sizes?: string })[];
 	interval: number;
 	coverSpeed: number;
@@ -32,7 +33,9 @@ export type Boot = {
 
 export const boot: Boot = JSON.parse(document.getElementById('boot')!.textContent!);
 export const root = document.documentElement;
-export const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const motion = matchMedia('(prefers-reduced-motion: reduce)');
+export let reduce = motion.matches;
+motion.addEventListener('change', () => { reduce = motion.matches; });
 
 export const d = (ms: number) => (reduce ? 0 : ms / boot.speed);
 export const dc = (ms: number) => (reduce ? 0 : ms / (boot.speed * boot.coverSpeed));

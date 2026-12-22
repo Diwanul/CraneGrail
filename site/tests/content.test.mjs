@@ -3,6 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import sharp from 'sharp';
+import { buildCovers, losslessWebp } from '../scripts/build-covers.mjs';
 import { buildFonts } from '../scripts/build-fonts.mjs';
 import { loadContent } from '../scripts/load-content.mjs';
 
@@ -68,4 +70,51 @@ test('字体裁剪复用相同产物，处理字形变化、源文件替换和�
 	await buildFonts(dir, dir, {});
 	assert.ok(!existsSync(dest));
 	assert.doesNotMatch(readFileSync(join(dir, 'src', 'styles', 'fonts.generated.css'), 'utf8'), /@font-face/);
+});
+
+test('补充字形按需更新，首页字库保持原版本，草稿不影响公开字体', async (t) => {
+	const dir = fixture(t);
+	mkdirSync(join(dir, 'src', 'styles'), { recursive: true });
+	copyFileSync(new URL('../package-lock.json', import.meta.url), join(dir, 'package-lock.json'));
+	copyFileSync(new URL('../src/assets/fonts/atkinson-regular.woff', import.meta.url), join(dir, 'sample.woff'));
+	const post = join(dir, 'posts', 'sample.md');
+	const build = async (body) => {
+		writeFileSync(post, '---\r\ntitle: Café\r\ndescription: À propos\r\n---\r\n' + body);
+		await buildFonts(dir, dir, { titleZh: 'sample.woff', bodyZh: 'sample.woff' });
+		const css = readFileSync(join(dir, 'src', 'styles', 'fonts.generated.css'), 'utf8');
+		assert.match(css, /unicode-range: .*U\+e9/);
+		return Object.fromEntries([...css.matchAll(/\/site-fonts\/(\w+)\.woff2\?v=([\da-f]{16})/g)].map(([, key, version]) => [key, version]));
+	};
+	const a = await build('ß');
+	const b = await build('ß ñ');
+	assert.equal(a.titleZh, b.titleZh);
+	assert.equal(a.bodyZh, b.bodyZh);
+	assert.ok(a.bodyZhText && b.bodyZhText && a.bodyZhText !== b.bodyZhText);
+	writeFileSync(join(dir, 'posts', 'draft.md'), '---\ntitle: Ü\ndraft: true\n---\nÇ');
+	assert.deepEqual(await build('ß ñ'), b);
+});
+
+test('无损封面保留尺寸和透明像素，跳过带 ICC 的 PNG 和其他格式，缓存损坏时重新验证', async (t) => {
+	const dir = fixture(t);
+	const img = sharp({ create: { width: 96, height: 64, channels: 4, background: { r: 127, g: 25, b: 52, alpha: 0.5 } } });
+	const source = await img.clone().png({ compressionLevel: 0 }).toBuffer();
+	const result = await losslessWebp(source);
+	assert.ok(result && result.length < source.length);
+	const raw = (bytes) => sharp(bytes).ensureAlpha().raw().toBuffer();
+	const meta = await sharp(result).metadata();
+	assert.deepEqual([meta.width, meta.height], [96, 64]);
+	assert.deepEqual(await raw(result), await raw(source));
+	assert.equal(await losslessWebp(await img.clone().withIccProfile('srgb').png().toBuffer()), null);
+	assert.equal(await losslessWebp(await img.clone().jpeg().toBuffer()), null);
+	const path = join(dir, 'original.png');
+	writeFileSync(path, source);
+	const slides = [{ image: 'original.png' }, { image: 'original.png' }];
+	const files = await buildCovers(dir, dir, slides);
+	assert.deepEqual(Object.keys(files), ['original.png']);
+	const cover = files['original.png'];
+	assert.equal(cover.bytes, result.length);
+	writeFileSync(cover.file, 'broken');
+	assert.deepEqual(await buildCovers(dir, dir, slides), files);
+	assert.deepEqual(readFileSync(cover.file), result);
+	assert.deepEqual(readFileSync(path), source);
 });

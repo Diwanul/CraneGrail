@@ -17,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse } from 'yaml';
 
 const ROLES = [
 	{ key: 'titleZh', family: 'Site Title ZH', test: (n) => /(yongle|永乐)/i.test(n) && /(^|[^a-z])m([^a-z]|$)|m简|m\.|_m|-m|medium/i.test(n) },
@@ -39,30 +40,64 @@ function walk(dir, out = []) {
 	return out;
 }
 
-/** 全站会显示的字符 */
-function charset(contentDir, siteDir) {
-	const set = new Set();
-	const add = (s) => {
-		for (const ch of s) set.add(ch);
+// 只把封面、导航、标题和简介用到的字放入首屏字体。其余字形仍从同一份原文件生成。
+function charsets(contentDir, siteDir, config) {
+	const common = '，。、；：？！“”‘’（）《》〈〉【】—…·～　©→←↑↓年月日' +
+		Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32)).join('');
+	const title = new Set(common);
+	const body = new Set(common);
+	const all = new Set();
+	const add = (set, value) => {
+		for (const ch of String(value ?? '')) if (ch.codePointAt(0) >= 32) set.add(ch);
 	};
-	// ASCII 可见字符 + 常用中文标点
-	for (let c = 0x20; c < 0x7f; c++) set.add(String.fromCharCode(c));
-	add('，。、；：？！“”‘’（）《》〈〉【】—…·～　©→←↑↓');
-	const json = path.join(contentDir, 'site.json');
-	if (fs.existsSync(json)) add(fs.readFileSync(json, 'utf8'));
-	for (const f of walk(path.join(contentDir, 'posts'))) if (/\.(md|mdx)$/i.test(f)) add(fs.readFileSync(f, 'utf8'));
-	for (const f of [path.join(siteDir, 'src', 'lib', 'ui.ts'), path.join(siteDir, 'scripts', 'load-content.mjs')]) {
-		if (fs.existsSync(f)) add(fs.readFileSync(f, 'utf8'));
+	const ui = path.join(siteDir, 'src', 'lib', 'ui.ts');
+	if (fs.existsSync(ui)) {
+		const titleLabels = new Set(['back', 'home', 'backToCover', 'cover', 'restart', 'notFoundTitle', 'notFoundBack']);
+		for (const [, key, label] of fs.readFileSync(ui, 'utf8').matchAll(/(\w+):\s*\{\s*zh:\s*'([^']*)'/gu)) {
+			add(titleLabels.has(key) ? title : body, label);
+		}
 	}
-	// 日期格式里的字
-	add('0123456789年月日JanFebMarAprMayJunJulAugSepOctNovDec,');
-	return [...set].filter((ch) => ch.codePointAt(0) >= 0x20).join('');
+	add(title, JSON.stringify([config?.site?.title, config?.site?.author, config?.categories, config?.searchCategory,
+		config?.about?.author?.titles, config?.about?.blog?.titles]));
+	add(body, JSON.stringify([config?.cover?.slides, config?.copyright, config?.site?.author]));
+	add(all, JSON.stringify([config?.site, config?.about, config?.links]));
+	for (const f of walk(path.join(contentDir, 'posts'))) {
+		if (!/\.mdx?$/i.test(f)) continue;
+		const source = fs.readFileSync(f, 'utf8');
+		const yaml = source.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
+		const post = yaml ? parse(yaml) : null;
+		if (post?.draft === true) continue;
+		add(title, post?.title);
+		// 正文标题也用于目录。常见标题和折叠块直接进标题集，其他写法仍由补充字库覆盖。
+		for (const [, label] of source.matchAll(/^[ \t]{0,3}(?:#{1,6}[ \t]+|:::fold\[)(.+)$/gm)) add(title, label);
+		add(body, post?.description);
+		add(all, source);
+	}
+	for (const set of [title, body]) for (const ch of set) all.add(ch);
+	const sorted = (set) => [...set].sort().join('');
+	const rest = (set) => sorted([...all].filter((ch) => !set.has(ch)));
+	const latin = sorted(all).replace(/[^ -ɏ -⁯©]/gu, '');
+	return {
+		titleZh: sorted(title), bodyZh: sorted(body), titleEn: latin, bodyEn: latin,
+		titleZhText: rest(title), bodyZhText: rest(body),
+	};
+}
+
+// 同一个字族中后声明的字形优先。只列较小的首屏集合，避免把全站码点都塞进 CSS。
+function unicodeRange(text) {
+	const ranges = [];
+	for (const n of Array.from(text, (ch) => ch.codePointAt(0)).sort((a, b) => a - b)) {
+		const last = ranges.at(-1);
+		if (last && last[1] + 1 === n) last[1] = n;
+		else ranges.push([n, n]);
+	}
+	return ranges.map(([a, b]) => 'U+' + a.toString(16) + (a === b ? '' : '-' + b.toString(16))).join(',');
 }
 
 /**
  * @returns 生成了哪些角色（给 CSS 变量用）
  */
-export async function buildFonts(contentDir, siteDir, cfg = {}) {
+export async function buildFonts(contentDir, siteDir, cfg = {}, config) {
 	const outDir = path.join(siteDir, 'public', 'site-fonts');
 	const cssFile = path.join(siteDir, 'src', 'styles', 'fonts.generated.css');
 	const files = walk(path.join(contentDir, 'assets', 'fonts')).filter((f) => EXT.test(f));
@@ -88,36 +123,44 @@ export async function buildFonts(contentDir, siteDir, cfg = {}) {
 	}
 	const cache = {};
 	const deps = digest(fs.readFileSync(path.join(siteDir, 'package-lock.json')));
-	const text = Object.keys(found).length ? charset(contentDir, siteDir) : '';
+	const chars = Object.keys(found).length ? charsets(contentDir, siteDir, config) : {};
 	const urls = {};
-	for (const r of ROLES) {
-		const src = found[r.key];
-		const name = `${r.key}.woff2`;
+	async function subset(role, src, source, hash) {
+		const keep = chars[role];
+		const name = `${role}.woff2`;
 		const dest = path.join(outDir, name);
-		if (!src) {
+		if (!keep || !source) {
 			fs.rmSync(dest, { force: true });
-			continue;
+			return;
 		}
-		// 西文字体只留拉丁字符和数字；中文字体留全站字符
-		const keep = r.key.endsWith('Zh') ? text : text.replace(/[^ -ɏ -⁯©]/gu, '');
+		const key = digest(JSON.stringify([deps, hash, keep, 'woff2']));
+		const old = prevCache[role];
+		if (old?.key === key && fs.existsSync(dest) && digest(fs.readFileSync(dest)) === old.hash) {
+			cache[role] = old;
+			console.log(`  字体 ${role}：复用 ${name}`);
+		} else {
+			const { default: subsetFont } = await import('subset-font');
+			const out = await subsetFont(source, keep, { targetFormat: 'woff2' });
+			fs.mkdirSync(outDir, { recursive: true });
+			fs.writeFileSync(dest, out);
+			cache[role] = { key, hash: digest(out) };
+			console.log(`  字体 ${role}：${path.basename(src)} → ${(out.length / 1024).toFixed(0)} KB`);
+		}
+		urls[role] = `/site-fonts/${name}?v=${cache[role].hash.slice(0, 16)}`;
+	}
+	for (const { key } of ROLES) {
+		const src = found[key];
+		const roles = key.endsWith('Zh') ? [key, key + 'Text'] : [key];
 		try {
-			const source = fs.readFileSync(src);
-			const key = digest(JSON.stringify([deps, digest(source), keep, 'woff2']));
-			const old = prevCache[r.key];
-			if (old?.key === key && fs.existsSync(dest) && digest(fs.readFileSync(dest)) === old.hash) {
-				cache[r.key] = old;
-				console.log(`  字体 ${r.key}：复用 ${name}`);
-			} else {
-				const { default: subsetFont } = await import('subset-font');
-				const out = await subsetFont(source, keep, { targetFormat: 'woff2' });
-				fs.mkdirSync(outDir, { recursive: true });
-				fs.writeFileSync(dest, out);
-				cache[r.key] = { key, hash: digest(out) };
-				console.log(`  字体 ${r.key}：${path.basename(src)} → ${(out.length / 1024).toFixed(0)} KB`);
-			}
-			urls[r.key] = `/site-fonts/${name}`;
+			const source = src && fs.readFileSync(src);
+			const hash = source && digest(source);
+			for (const role of roles) await subset(role, src, source, hash);
 		} catch (e) {
-			fs.rmSync(dest, { force: true });
+			for (const role of roles) {
+				delete urls[role];
+				delete cache[role];
+				fs.rmSync(path.join(outDir, role + '.woff2'), { force: true });
+			}
 			console.warn(`  ⚠️  字体 ${path.basename(src)} 裁剪失败（${e.message}），跳过`);
 		}
 	}
@@ -143,9 +186,11 @@ export async function buildFonts(contentDir, siteDir, cfg = {}) {
 	unicode-range: ${range};` : ''}
 }`;
 	const faces = [];
-	if (urls.titleZh) faces.push(face('Site Title', urls.titleZh));
+	if (urls.titleZhText) faces.push(face('Site Title', urls.titleZhText));
+	if (urls.titleZh) faces.push(face('Site Title', urls.titleZh, unicodeRange(chars.titleZh)));
 	if (urls.titleEn) faces.push(face('Site Title', urls.titleEn, LATIN_NUM), face('Site Trajan', urls.titleEn));
-	if (urls.bodyZh) faces.push(face('Site Body', urls.bodyZh));
+	if (urls.bodyZhText) faces.push(face('Site Body', urls.bodyZhText));
+	if (urls.bodyZh) faces.push(face('Site Body', urls.bodyZh, unicodeRange(chars.bodyZh)));
 	if (urls.bodyEn) faces.push(face('Site Body', urls.bodyEn, LATIN), face('Site Perpetua', urls.bodyEn));
 	const body = `/* 由 scripts/build-fonts.mjs 生成，别手改。已 gitignore。 */\n${faces.join('\n')}\n`;
 	const prev = fs.existsSync(cssFile) ? fs.readFileSync(cssFile, 'utf8') : null;

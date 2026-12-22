@@ -9,9 +9,11 @@ interface Props {
 	title: string;
 	description?: string;
 	image?: ImageMetadata | null;
+	article?: boolean;
 }
 
-const { title, description = t(config.site.description), image } = Astro.props;
+const { title, image, article } = Astro.props;
+const description = Astro.props.description || t(config.site.description);
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 ---
 
@@ -28,9 +30,11 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 <title>{title}</title>
 {description && <meta name="description" content={description} />}
 
-<meta property="og:type" content="website" />
+<meta property="og:type" content={article ? 'article' : 'website'} />
 <meta property="og:url" content={canonicalURL} />
 <meta property="og:title" content={title} />
 {description && <meta property="og:description" content={description} />}
 {image && <meta property="og:image" content={new URL(image.src, Astro.site)} />}
 <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+<meta name="twitter:title" content={title} />
+{description && <meta name="twitter:description" content={description} />}

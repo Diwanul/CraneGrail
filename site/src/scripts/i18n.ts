@@ -4,6 +4,8 @@
 // data-zh-ph / data-en-ph（placeholder）。日期用 <time data-date> 标出，按语言重新格式化。
 // 访客的选择存在 localStorage，所有页面共用；没选过就用 site.json 的 site.lang。
 
+import { formatDate } from '../lib/date';
+
 export type Lang = 'zh' | 'en';
 
 const KEY = 'lang';
@@ -26,11 +28,6 @@ export function storeLang(l: Lang) {
 	}
 }
 
-const DATE: Record<Lang, Intl.DateTimeFormat> = {
-	zh: new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }),
-	en: new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric' }),
-};
-
 export function applyLang(l: Lang, scope: ParentNode = document) {
 	document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en';
 	for (const el of scope.querySelectorAll<HTMLElement>('[data-zh], [data-en]')) {
@@ -45,6 +42,6 @@ export function applyLang(l: Lang, scope: ParentNode = document) {
 	}
 	for (const el of scope.querySelectorAll<HTMLTimeElement>('time[data-date]')) {
 		const t = new Date(el.dateTime);
-		if (!Number.isNaN(t.valueOf())) el.textContent = DATE[l].format(t);
+		if (!Number.isNaN(t.valueOf())) el.textContent = formatDate(t, l);
 	}
 }

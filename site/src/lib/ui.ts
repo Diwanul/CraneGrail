@@ -7,6 +7,12 @@ export const UI = {
 	cover: { zh: '封面', en: 'Cover' },
 	enterHome: { zh: '进入主页', en: 'Enter' },
 	backToCover: { zh: '回到封面', en: 'Back to cover' },
+	restart: { zh: '从头读', en: 'Read from the start' },
+	loading: { zh: '正在加载', en: 'Loading' },
+	loadError: { zh: '加载失败', en: 'Could not load' },
+	cancel: { zh: '取消', en: 'Cancel' },
+	retry: { zh: '重试', en: 'Retry' },
+	openLink: { zh: '直接打开', en: 'Open link' },
 	about: { zh: '关于', en: 'About' },
 	aboutEmpty: { zh: '这里暂时还空着。', en: 'Nothing here yet.' },
 	search: { zh: '搜索', en: 'Search' },
@@ -19,6 +25,10 @@ export const UI = {
 	hint: {
 		zh: '← → 切换分类　↑ ↓ 选择文章　Enter 打开　/ 搜索　Esc 封面　头像 关于',
 		en: '← → category　↑ ↓ select　Enter open　/ search　Esc cover　avatar about',
+	},
+	hintNoCover: {
+		zh: '← → 切换分类　↑ ↓ 选择文章　Enter 打开　/ 搜索　头像 关于',
+		en: '← → category　↑ ↓ select　Enter open　/ search　avatar about',
 	},
 	readHint: {
 		zh: '← → 翻页　↑ ↓ 滚动正文　Esc 回到主页',

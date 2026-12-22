@@ -17,6 +17,17 @@ type Section = { el: HTMLElement; level: Level; item: HTMLAnchorElement; lit: bo
 /** 每一级用哪种标记（frame.ts 的 marker） */
 const SIZE: Record<Level, Parameters<typeof marker>[0]> = { 1: 'cat', 2: 'small', 3: 'tiny' };
 
+// 目录保留公式的排版。直接取 textContent 会把 MathML、TeX 源码和可见文字拼在一起。
+function appendHeading(label: HTMLElement, heading: Element) {
+	for (const node of heading.childNodes) {
+		if (node.nodeType === Node.TEXT_NODE) label.append(node.textContent ?? '');
+		else if (node instanceof Element) {
+			if (node.classList.contains('katex')) label.append(node.cloneNode(true));
+			else appendHeading(label, node);
+		}
+	}
+}
+
 export class Reader {
 	private sections: Section[] = [];
 	private raf = 0;
@@ -152,7 +163,7 @@ export class Reader {
 			const item = document.createElement('a');
 			item.className = `toc-item lv${level}`;
 			item.href = `#${el.id}`;
-			item.textContent = el.textContent ?? '';
+			appendHeading(item, el);
 			item.style.top = `${y}px`;
 			item.addEventListener('click', (e) => {
 				e.preventDefault();
@@ -189,11 +200,18 @@ export class Reader {
 	/** 名字可能换行变高，相邻两个挤在一起时往下推开（三角不动，只动名字） */
 	private declutter() {
 		const heights = this.sections.map((s) => s.item.offsetHeight);
-		let last = -Infinity;
+		let last = this.span0[0] - 20;
+		// 线的左下方给重读入口留出位置。放不下的目录文字仍保留线上刻度。
+		const restart = document.getElementById('read-start');
+		const limit = this.span0[1] - (restart && !restart.hidden ? 26 : 0);
 		for (const [i, s] of this.sections.entries()) {
 			const y = parseFloat(s.item.style.top);
 			const h = heights[i];
-			const want = Math.max(y, last + h / 2 + 4);
+			const want = Math.max(Math.min(y, limit - h / 2), last + h / 2 + 4);
+			if (want + h / 2 > limit) {
+				s.item.hidden = true;
+				continue;
+			}
 			s.item.style.top = `${want}px`;
 			last = want + h / 2;
 		}
@@ -208,7 +226,8 @@ export class Reader {
 			const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 			svg.setAttribute('class', 'deco');
 			svg.setAttribute('aria-hidden', 'true');
-			svg.setAttribute('viewBox', `-40 -40 ${w + 80} ${h + 80}`);
+			// 装饰只在左上角，右侧不额外占用滚动宽度。
+			svg.setAttribute('viewBox', `-40 -40 ${w + 40} ${h + 80}`);
 			host.prepend(svg);
 			const corner = cardCorner(Math.min(w * 0.18, 90), Math.min(h * 0.7, 60));
 			new InkGroup(artwork ? artwork.mark(svg, 0, 0, .56) : placeCorner(svg, corner, 0, 0, 1, 1)).draw(1);
@@ -236,8 +255,9 @@ export class Reader {
 		const y0 = top + clamp((viewport.top - b0) / total) * (bottom - top);
 		const y1 = top + clamp((viewport.bottom - b0) / total) * (bottom - top);
 		if (this.view) {
-			this.view.style.top = `${y0}px`;
-			this.view.style.height = `${Math.max(14, y1 - y0)}px`;
+			const height = Math.min(bottom - top, Math.max(14, y1 - y0));
+			this.view.style.top = `${Math.min(y0, bottom - height)}px`;
+			this.view.style.height = `${height}px`;
 			if (force) this.view.style.transition = 'none';
 			else this.view.style.transition = '';
 		}

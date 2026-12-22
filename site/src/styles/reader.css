@@ -1,3 +1,5 @@
+@import 'katex/dist/katex-swap.min.css';
+
 /*
  * 文章阅读：和主页同一套布局——左边标示线，正文在线右边，左右留白对称。
  * 标示线这时是目录：每个小节标题在线上的高度挂一个小三角，标题名字写在线左边；
@@ -36,6 +38,7 @@ html.reading .list {
 	margin-left: calc(var(--rail-x) + var(--block-inset) + 40px);
 	width: min(720px, calc(100vw - 2 * var(--rail-x) - 2 * var(--block-inset)));
 	padding: 28px 0 60px;
+	overflow-wrap: anywhere;
 }
 /* About：没有目录，整页在屏幕正中，所有内容居中 */
 .reader-doc.about {
@@ -98,12 +101,28 @@ html.reading .list {
 	border-top-color: rgba(255, 255, 255, 0.2);
 }
 
+/* 数学字体略大于汉字。长公式只在自身范围内滚动，短公式保持居中。 */
+.katex {
+	font-size: 1.1em;
+	letter-spacing: normal;
+}
+.doc-body .katex-display {
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-block: 0.25em;
+	scrollbar-width: thin;
+}
+.doc-body .katex-display > .katex {
+	width: max-content;
+	min-width: 100%;
+}
+
 /* 引用左上角的装饰笔画，由脚本按元素尺寸生成 */
 .deco {
 	position: absolute;
 	left: -40px;
 	top: -40px;
-	width: calc(100% + 80px);
+	width: calc(100% + 40px);
 	height: calc(100% + 80px);
 	overflow: visible;
 	pointer-events: none;
@@ -122,7 +141,7 @@ html.reading .list {
 	z-index: 2;
 	opacity: 0;
 }
-.toc svg {
+.toc > svg {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -209,6 +228,16 @@ body.article-page .rail {
 	filter: var(--frame-shadow);
 }
 
+@media (720px < width <= 1080px) {
+	/* 手机左右留白随平板加宽逐步过渡到桌面正文的留白。 */
+	.reader-doc:not(.about) {
+		margin-left: calc(var(--rail-x) + var(--block-inset) + 4px + var(--tablet-growth) / 10);
+		width: calc(652px + var(--tablet-growth) * 64 / 360);
+	}
+}
+@media (max-width: 984px), (max-height: 440px) {
+	.toc-item { display: none; }
+}
 @media (max-width: 720px) {
 	.reader-doc {
 		margin-left: calc(var(--rail-x) + 14px);
@@ -219,9 +248,54 @@ body.article-page .rail {
 		margin-inline: auto;
 		width: calc(100vw - 32px);
 	}
-	.toc-item {
-		display: none;
+}
+@media (max-height: 540px) {
+	.reader-doc { padding-block: 12px 30px; }
+	.doc-body { line-height: 1.8; }
+}
+
+/* 从进度线的左下方回到文首。窄屏沿线竖排，给正文留足宽度。 */
+#read-start {
+	position: absolute;
+	z-index: 3;
+	right: calc(100% - var(--rail-x) + 18px);
+	bottom: 3px;
+	border: 0;
+	padding: 0 4px;
+	min-height: 44px;
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
+	font: 15px/1.3 var(--font-title);
+	letter-spacing: .05em;
+	color: var(--fg);
+	text-shadow: var(--text-shadow);
+	cursor: pointer;
+	background: none;
+}
+#read-start:hover, #read-start:focus-visible { color: white; }
+#read-start svg {
+	width: 18px;
+	height: 18px;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+	fill: none;
+	filter: var(--ink-shadow);
+}
+#read-start[hidden], #reader[inert] + #read-start { display: none; }
+@media (max-width: 940px) {
+	#read-start {
+		width: 32px;
+		padding: 4px 0;
+		right: calc(100% - var(--rail-x) + min(14px, var(--rail-x) - 32px));
+		flex-direction: column;
+		font-size: 13px;
 	}
+	#read-start span { writing-mode: vertical-rl; }
 }
 
 /* ---------- About 卷首（layout: about） ---------- */
@@ -487,7 +561,7 @@ html.reading .cat:not(.active) {
 	right: calc(var(--ox) + 48px);
 	transform: translate(0, -50%);
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 0 26px;
 	flex-wrap: wrap;
 	opacity: 0;
@@ -501,6 +575,7 @@ html.reading .cat:not(.active) {
 	text-overflow: ellipsis;
 	font-family: var(--font-title);
 	font-size: calc(var(--fs-cat) * 1.05);
+	line-height: 1.25;
 	letter-spacing: 0.06em;
 	color: #fff;
 	text-shadow: var(--text-shadow);
@@ -510,6 +585,7 @@ html.reading .cat:not(.active) {
 	gap: 18px;
 	font-family: var(--font-body);
 	font-size: 14px;
+	line-height: 1.35;
 	letter-spacing: 0.06em;
 	color: var(--fg-muted);
 	text-shadow: var(--text-shadow);
@@ -548,6 +624,14 @@ html.reading .cat:not(.active) {
 	.read-info .info-title {
 		font-size: 15px;
 	}
+}
+@media (max-height: 540px) {
+	.read-info .info-title {
+		font-size: 15px;
+		-webkit-line-clamp: 1;
+	}
+	.read-info .info-meta { font-size: 12px; }
+	.read-info { gap: 2px 18px; }
 }
 @media (max-width: 1200px) {
 	.about-head {

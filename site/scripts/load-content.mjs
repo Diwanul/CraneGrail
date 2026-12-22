@@ -83,7 +83,7 @@ export const DEFAULTS = {
 		/** 切换幻灯片动画的速度倍率（背景、对话框、台词），乘在 motion.speed 上 */
 		speed: 2,
 		/** 进入主页后背景保留的亮度，0 = 全黑，1 = 不变暗 */
-		dim: 0.35,
+		dim: 0.23,
 	},
 	/** 电脑端尺寸（像素）；内容在一条 1360px 宽的居中栏里。手机端（≤ 720px 宽）用内置的紧凑布局 */
 	layout: {
@@ -416,8 +416,8 @@ export function loadContent() {
 	return { contentDir: dir, isExample, config, warnings: [...warnings] };
 }
 
-export function generate() {
-	const { contentDir, isExample, config, warnings: w } = loadContent();
+export function generate(content = loadContent(), covers = {}) {
+	const { contentDir, isExample, config, warnings: w } = content;
 
 	// assets/ 拷进 src/，让 Astro 能对封面图、头像做 webp 优化
 	syncDir(path.join(contentDir, 'assets'), ASSETS_OUT);
@@ -431,6 +431,13 @@ export function generate() {
 		fs.copyFileSync(path.join(contentDir, config.favicon), path.join(PUBLIC_OUT, name));
 		faviconHref = `/site/${name}`;
 	}
+	const coverWebp = {};
+	for (const [image, { file, src, bytes }] of Object.entries(covers)) {
+		const dest = path.join(PUBLIC_OUT, 'covers', path.basename(src));
+		fs.mkdirSync(path.dirname(dest), { recursive: true });
+		fs.copyFileSync(file, dest);
+		coverWebp[image] = { src, bytes };
+	}
 
 	// 上传与预览的配置只给根目录脚本用，不进页面
 	const { upload, preview, ...pageConfig } = config;
@@ -443,6 +450,7 @@ import type { SiteConfig } from './lib/config-types';
 export const isExampleContent = ${isExample};
 export const postsDirHref = ${JSON.stringify(pathToFileURL(path.join(contentDir, 'posts')).href + '/')};
 export const faviconHref = ${JSON.stringify(faviconHref)};
+export const coverWebp: Record<string, { src: string; bytes: number }> = ${JSON.stringify(coverWebp)};
 
 const config: SiteConfig = ${JSON.stringify(pageConfig, null, '\t')};
 
@@ -459,9 +467,12 @@ export default config;
 
 /** generate() + 裁字体（字体要读全部文章，异步） */
 export async function generateAll() {
-	const r = generate();
+	const content = loadContent();
+	const { buildCovers } = await import('./build-covers.mjs');
+	const covers = await buildCovers(content.contentDir, SITE, content.config.cover.slides);
+	const r = generate(content, covers);
 	const { buildFonts } = await import('./build-fonts.mjs');
-	await buildFonts(r.contentDir, SITE, r.config.fonts);
+	await buildFonts(r.contentDir, SITE, r.config.fonts, r.config);
 	return r;
 }
 

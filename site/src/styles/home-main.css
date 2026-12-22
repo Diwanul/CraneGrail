@@ -11,16 +11,9 @@
 	/* 章节行、页脚都是固定高度：切换语言时不会挤动章节卡片 */
 	grid-template-rows: var(--banner-h) 1fr calc(var(--cat-h) * var(--cat-active-scale) + calc(30 * var(--u))) calc(44 * var(--u));
 	pointer-events: none;
-	/*
-	 * 标示线的 x：电脑端左右各留出一到两个章节卡片宽的空白。
-	 * 章节行也以它为基准对齐（见 scripts/home/track.ts 的 slotX）。
-	 */
-	/*
-	 * 标示线的 x：章节行里「当前」是左边第二格，标示线压在它左缘上。
-	 * 左边留一个格子给前一个章节，文章卡片的右边界和标示线关于设计稿中线对称。
-	 */
-	--rail-x: calc(var(--ox) + 48px + var(--cat-w) + var(--cat-gap));
-	--block-inset: calc(26 * var(--u));
+	/* 先留出正文宽度，再把标示线推到桌面上第二张章节卡的位置。 */
+	--block-inset: clamp(16px, 5vw - 38px, 26px);
+	--rail-x: min(calc(var(--ox) + 48px + var(--cat-w) + var(--cat-gap)), calc(50vw - 358px - var(--block-inset)));
 }
 html[data-stage='home'] .home {
 	pointer-events: auto;
@@ -88,6 +81,7 @@ html.show-home .home .rail {
 	height: calc(38 * var(--u));
 }
 .reader-home[hidden],
+html.reading #back-cover,
 .search-close {
 	display: none;
 }
@@ -107,6 +101,7 @@ html.show-home .home .rail {
 }
 .reader-home {
 	min-height: 44px;
+	line-height: 1.35;
 	font-family: var(--font-title);
 	font-size: 16px;
 	letter-spacing: 0.06em;
@@ -119,7 +114,7 @@ html.show-home .home .rail {
 .reader-home .home-label {
 	display: none;
 }
-html.reading .ident {
+html.reading .ident, html.show-home:has(#back-cover) .ident {
 	max-width: calc(100% - 296px);
 }
 
@@ -503,13 +498,15 @@ html:not(.reading) .read-hint,
 }
 
 /* 平板收窄两侧空白，给正文和卡片留出宽度。 */
-@media (min-width: 721px) and (max-width: 1080px) {
+@media (720px < width <= 1080px) {
 	.home {
-		--rail-x: 166px;
+		/* 720 → 1080 时，左线由 36px 连续移到 166px。 */
+		--tablet-growth: calc(100vw - 720px);
+		--rail-x: calc(36px + var(--tablet-growth) * 13 / 36);
 		--cat-w: 144px;
 		--cat-gap: 18px;
 		--cat-active-scale: 1.2;
-		--block-inset: 16px;
+		--block-inset: calc(10px + var(--tablet-growth) / 60);
 	}
 	.cat {
 		gap: 8px;
@@ -524,6 +521,10 @@ html:not(.reading) .read-hint,
 	}
 	.block-link {
 		padding: 0 28px 0 12px;
+	}
+	.block, .empty {
+		/* 选中的卡片向右放大，给 N4 的角尖和阴影也预留空间。 */
+		width: calc(min(100vw - 2 * var(--rail-x), (100vw - var(--rail-x) - 26px) / var(--active-scale)) - var(--block-inset));
 	}
 }
 
@@ -577,7 +578,7 @@ html:not(.reading) .read-hint,
 	.search.open .search-field {
 		width: calc(100vw - 120px);
 	}
-	html.reading .ident {
+	html.reading .ident, html.show-home:has(#back-cover) .ident {
 		max-width: calc(100% - 168px);
 	}
 	.reader-home {
@@ -639,18 +640,19 @@ html:not(.reading) .read-hint,
 }
 
 /* 横屏手机给选中项留足上下空间。 */
-@media (max-height: 480px) {
+@media (max-height: 540px) {
 	.ident, .home {
 		--banner-h: 50px;
 		--avatar: 36px;
 	}
 	.home {
-		--cat-h: 42px;
+		--cat-h: 38px;
 		--cat-active-scale: 1.1;
-		grid-template-rows: var(--banner-h) minmax(0, 1fr) 76px;
+		--bar-h: 64px;
+		grid-template-rows: var(--banner-h) minmax(0, 1fr) var(--bar-h);
 	}
 	.cats {
-		height: 76px;
+		height: var(--bar-h);
 	}
 	.foot {
 		display: none;
@@ -665,25 +667,113 @@ html:not(.reading) .read-hint,
 		-webkit-line-clamp: 1;
 	}
 }
+@media (max-height: 400px) {
+	.ident, .home {
+		--banner-h: 44px;
+		--avatar: 32px;
+	}
+	.home {
+		--bar-h: 58px;
+		--cat-h: 32px;
+		--cat-active-scale: 1.06;
+	}
+	.cat-count { display: none; }
+	.cat-icon { width: 24px; height: 24px; }
+	.cat-label { font-size: 16px; }
+}
+@media (max-height: 320px) {
+	.block, .empty { height: min(130px, 50vh); }
+}
 
-/* 索引加载失败时的普通链接列表。 */
-.fallback .home {
+/* HTML 本身能读。主脚本接管前以及索引不可用时，保留普通链接和文章。 */
+#post-links, .plain-home {
+	display: none;
+}
+#post-links {
+	font-family: var(--font-title);
+}
+html:is([data-stage='boot'], .fallback) .home {
 	display: block;
 	pointer-events: auto;
 	background: var(--bg);
 }
-.fallback .home > :not(.stage) {
+html:is([data-stage='boot'], .fallback) .home > :not(.stage),
+html:is([data-stage='boot'], .fallback) .list,
+html:is([data-stage='boot'], .fallback) [data-email],
+html:is([data-stage='boot'], .fallback) .reader[inert] {
 	display: none;
 }
 .fallback .cover,
 .fallback .ident {
 	visibility: hidden;
 }
-.fallback .stage {
+html:is([data-stage='boot'], .fallback) .stage {
 	overflow: auto;
 	height: 100%;
-	padding: 24px;
-	line-height: 2.5;
+	padding: 28px max(22px, calc((100vw - 720px) / 2));
+	line-height: 2.15;
+}
+html:is([data-stage='boot'], .fallback) :is(#post-links, .plain-home, .reader .doc-info) {
+	display: block;
+}
+html:is([data-stage='boot'], .fallback) .reader {
+	position: static;
+	overflow: visible;
+	pointer-events: auto;
+	opacity: 1;
+}
+html:is([data-stage='boot'], .fallback) .reader-doc {
+	width: 100%;
+	margin: 0;
+}
+html:is([data-stage='boot'], .fallback) .doc-info {
+	margin-bottom: 24px;
+	font-family: var(--font-title);
+	font-size: var(--fs-title);
+}
+html:is([data-stage='boot'], .fallback) .info-meta {
+	display: block;
+	font-family: var(--font-body);
+	font-size: 14px;
+	color: var(--fg-muted);
+}
+@media (scripting: enabled) {
+	/* 正常启动不闪出两套界面。即使模块下载失败也会自动显示。 */
+	html[data-stage='boot'] .home {
+		animation: wait-for-script 250ms step-end;
+	}
+}
+@keyframes wait-for-script {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+.load-notice:not([hidden]) {
+	position: fixed;
+	z-index: 45;
+	transform: translate(-50%, -50%);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	width: max-content;
+	max-width: calc(100vw - 16px);
+	padding: 0 12px;
+	background: rgba(10, 10, 12, 0.9);
+	box-shadow: 0 0 14px 6px rgba(10, 10, 12, 0.9);
+	border-radius: 16px;
+	font-size: 15px;
+	line-height: 1.4;
+}
+.load-notice span { color: var(--fg-muted); }
+.load-notice button, .load-notice a {
+	background: none;
+	border: 0;
+	padding: 12px 2px;
+	color: var(--fg-strong);
+	text-decoration: underline;
+	text-underline-offset: 4px;
+	cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {

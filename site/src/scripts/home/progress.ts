@@ -14,7 +14,7 @@ function load(key: string): Position | null {
 }
 
 function capture(box: HTMLElement, blocks: HTMLCollection, max: number): Position {
-	const ratio = Math.min(1, box.scrollTop / max);
+	const ratio = max - box.scrollTop <= 1 ? 1 : Math.min(1, box.scrollTop / max);
 	const top = box.getBoundingClientRect().top;
 	// 用段首到下一段段首的距离，包含段落之间的空白。
 	let index = -1;
@@ -47,7 +47,7 @@ function restore(box: HTMLElement, blocks: HTMLCollection, p: Position) {
 }
 
 /** 列表进入和直达页共用。关闭文章前调用返回的函数，避免把下一篇的位置记到这一篇。 */
-export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () => void) {
+export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () => void, restart: HTMLButtonElement) {
 	const slug = doc.dataset.slug;
 	const key = slug && isArticle(slug) ? 'reading:v1:' + slug : null;
 	const blocks = doc.querySelector('.doc-body')!.children;
@@ -57,12 +57,31 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 	let timer = 0;
 	let moved = false;
 	let last = box.scrollTop;
+	let width = box.clientWidth;
+	let height = box.clientHeight;
+	let contentHeight = box.scrollHeight;
+	// 只在上次已经读到底、这次恢复到文末时给出入口。正文、目录仍可正常滚动。
+	const canRestart = saved?.ratio === 1 && !doc.classList.contains('about');
+	function updateRestart() {
+		const hidden = !canRestart || moved || box.scrollHeight <= box.clientHeight + 1;
+		if (hidden === restart.hidden) return;
+		restart.hidden = hidden;
+		if (hidden) reflow();
+	}
+
+	function resized() {
+		return width !== box.clientWidth || height !== box.clientHeight || contentHeight !== box.scrollHeight;
+	}
 
 	function resume() {
-		if (saved && !moved && box.scrollTop === last) {
+		if (saved && !moved && (box.scrollTop === last || resized())) {
+			width = box.clientWidth;
+			height = box.clientHeight;
+			contentHeight = box.scrollHeight;
 			restore(box, blocks, saved);
 			last = box.scrollTop;
 		}
+		updateRestart();
 	}
 
 	function save() {
@@ -89,14 +108,34 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 	// 字体加载时浏览器自身的滚动锚定会再次移动正文，和段落定位叠加。读者接手后恢复默认行为。
 	if (saved) box.style.overflowAnchor = 'none';
 	resume();
+	// 横竖屏切换时，浏览器可能先把 scrollTop 截短到新的上限。那次滚动不代表读者翻页。
+	const observer = new ResizeObserver(() => {
+		if (!moved && resized()) resume();
+	});
+	if (saved) {
+		observer.observe(box);
+		observer.observe(doc);
+	}
 	document.fonts.ready.then(refresh);
 	doc.addEventListener('load', (event) => {
 		if (event.target instanceof HTMLImageElement) refresh();
 	}, { capture: true, signal });
 	if (key) {
+		restart.addEventListener('click', () => {
+			moved = true;
+			observer.disconnect();
+			updateRestart();
+			box.style.overflowAnchor = '';
+			box.scrollTop = 0;
+			save();
+			box.focus({ preventScroll: true });
+		}, { signal });
 		box.addEventListener('scroll', () => {
 			if (box.scrollTop === last) return;
+			if (saved && !moved && resized()) return resume();
 			moved = true;
+			observer.disconnect();
+			updateRestart();
 			box.style.overflowAnchor = '';
 			last = box.scrollTop;
 			clearTimeout(timer);
@@ -108,6 +147,8 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 	return () => {
 		save();
 		controller.abort();
+		observer.disconnect();
+		restart.hidden = true;
 		box.style.overflowAnchor = '';
 	};
 }

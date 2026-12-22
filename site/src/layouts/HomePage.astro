@@ -8,6 +8,8 @@ import BaseHead from '../components/BaseHead.astro';
 import Block from '../components/Block.astro';
 import CatIcon from '../components/CatIcon.astro';
 import { getPostIndex } from '../lib/posts';
+import { isArticle } from '../lib/post-rules';
+import { coverWebp } from '../site.generated';
 import { asset, config, htmlStyle, t } from '../lib/site';
 import { tr, trLabel, UI } from '../lib/ui';
 import '../styles/home.css';
@@ -23,12 +25,15 @@ const { open } = Astro.props;
 const { version, counts, data } = await getPostIndex();
 const avatar = asset(config.avatar);
 
-// 原尺寸直接用源文件，避免高分屏和像素画再损失一次细节。只为较小的屏幕生成缩略版。
+// 原尺寸优先使用像素验证一致的无损版本。保留源图作后备，填充裁剪沿用原尺寸。
 const slides = await Promise.all(
 	config.cover.slides.map(async ({ image, body, source, zoom }) => {
 		const meta = asset(image)!;
 		const slide = { src: meta.src, body, source, zoom };
 		if (meta.format === 'svg') return slide;
+		const lossless = coverWebp[image];
+		// 小型像素画在低分屏也直接保留完整细节。
+		if (lossless && lossless.bytes < 32 * 1024) return { ...slide, srcset: lossless.src };
 		const widths = [1280, 1920, 2560, 3840].filter((w) => w < meta.width);
 		const variants = await Promise.all(
 			widths.map(async (width) => {
@@ -36,7 +41,7 @@ const slides = await Promise.all(
 				return `${img.src} ${width}w`;
 			}),
 		);
-		variants.push(`${meta.src} ${meta.width}w`);
+		variants.push(`${lossless?.src ?? meta.src} ${meta.width}w`);
 		// cover 按宽、高中需要放大更多的一边铺满，浏览器再按设备像素比选图。
 		const sizes = `max(${100 * zoom}vw, ${(100 * zoom * meta.width) / meta.height}vh)`;
 		return { ...slide, srcset: variants.join(', '), sizes };
@@ -51,12 +56,14 @@ const searchCat = { ...config.searchCategory, iconMeta: asset(config.searchCateg
 // 如果只有「关于」，就打开它所属的分类。
 const startCat = Math.max(0, categories.findIndex((c) => c.id === (data.pinned.length ? 'pinned' : 'latest')));
 const indexURL = '/post-index/' + version + '.json';
+const homeHint = slides.length ? UI.hint : UI.hintNoCover;
 
 // 版权行：没配置就是「© 年份 作者」
 const year = new Date().getFullYear();
 const copyright = config.copyright ?? { zh: `© ${year} ${config.site.author.zh}`, en: `© ${year} ${config.site.author.en}` };
 
 const boot = {
+	home: { title: t(config.site.title), description: t(config.site.description), url: new URL('/', Astro.site).href },
 	slides,
 	interval: config.cover.interval,
 	coverSpeed: config.cover.speed,
@@ -73,7 +80,7 @@ const boot = {
 
 <html lang={config.defaultLang === 'en' ? config.site.lang : 'zh-CN'} style={htmlStyle()} data-stage="boot" class={open ? 'reading' : undefined}>
 	<head>
-		<BaseHead title={open ? `${open.title} · ${t(config.site.title)}` : t(config.site.title)} description={open?.description} image={avatar} />
+		<BaseHead title={open ? `${open.title} · ${t(config.site.title)}` : t(config.site.title)} description={open?.description} image={avatar} article={!!open && isArticle(open.slug)} />
 		{!open && <link rel="preload" as="fetch" href={indexURL} crossorigin="anonymous" />}
 	</head>
 	<body>
@@ -118,7 +125,7 @@ const boot = {
 		</section>
 
 		<!-- ========== 主页 ========== -->
-		<div class="home" id="home" inert>
+		<div class="home" id="home">
 			<!-- 标示线：盖住整个主页的 svg，从当前章节的左框向上拉到文章区顶部（见 scripts/home/list.ts） -->
 			<svg class="rail" id="rail" aria-hidden="true"></svg>
 			<header class="banner" id="banner">
@@ -151,6 +158,16 @@ const boot = {
 						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 					</button>
 				</form>
+				{slides.length > 0 && (
+					<button class="reader-home side" id="back-cover" type="button" aria-label={t(UI.backToCover)} aria-keyshortcuts="Escape" {...trLabel(UI.backToCover)}>
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M4 17V5h16v12M4 14l4.5-4.5L13 14l2.5-2.5L20 16M4 20h16" />
+							<circle cx="15.5" cy="8.5" r="1" />
+						</svg>
+						<span class="back-label" {...tr(UI.backToCover)}>{t(UI.backToCover)}</span>
+						<span class="home-label" {...tr(UI.cover)}>{t(UI.cover)}</span>
+					</button>
+				)}
 				<button class="reader-home" id="reader-home" type="button" hidden={!open} aria-label={t(UI.back)} aria-keyshortcuts="Escape" {...trLabel(UI.back)}>
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<path d="M2.5 11 12 3l9.5 8M5 9v11h5v-6h4v6h5V9" />
@@ -166,14 +183,20 @@ const boot = {
 					<ol class="list" data-cat={c.id} hidden={ci !== startCat} aria-label={t(c.label)} {...trLabel(c.label)}></ol>
 				))}
 				<Block />
-				<!-- 首页保留可抓取的普通链接。索引加载失败时仍能直接打开文章。 -->
+				<!-- 基础阅读入口不依赖主脚本。增强界面在脚本接管后才替代它。 -->
+				{open && <a class="plain-home" href="/" {...tr(UI.notFoundBack)}>{t(UI.notFoundBack)}</a>}
 				{!open && (
-					<ol id="post-links" hidden>
+					<ol id="post-links" aria-label={t(config.site.title)}>
 						{data.posts.map((p) => <li><a href={'/' + p.slug + '/'}>{p.title}</a></li>)}
+						{!data.posts.length && <li>{t(UI.empty)}</li>}
 					</ol>
 				)}
 				<!-- 阅读模式：打开文章时就地换进来（scripts/home/reading.ts 的 openArticle），和文章列同一个位置 -->
 				<div class="reader" id="reader" role="region" tabindex="-1" aria-label={open?.title} inert={!open}><slot /></div>
+				<button id="read-start" type="button" hidden aria-label={t(UI.restart)} title={t(UI.restart)} {...trLabel(UI.restart)}>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5.5 14L12 7.5l6.5 6.5M12 8v13" /></svg>
+					<span {...tr(UI.restart)}>{t(UI.restart)}</span>
+				</button>
 			</main>
 			<nav class="toc" id="toc" aria-label="目录"></nav>
 
@@ -209,12 +232,18 @@ const boot = {
 
 			<footer class="foot">
 				<p class="hint" id="hint" aria-hidden="true">
-					<span class="home-hint" {...tr(UI.hint)}>{t(UI.hint)}</span>
+					<span class="home-hint" {...tr(homeHint)}>{t(homeHint)}</span>
 					<span class="read-hint" {...tr(UI.readHint)}>{t(UI.readHint)}</span>
 					<span class="search-hint" {...tr(UI.searchHint)}>{t(UI.searchHint)}</span>
 				</p>
 				{copyright && (copyright.zh || copyright.en) && <p class="copy" {...tr(copyright)}>{t(copyright)}</p>}
 			</footer>
+		</div>
+		<div class="load-notice" id="load-notice" hidden>
+			<span role="status"></span>
+			<button type="button" id="load-retry" hidden {...tr(UI.retry)}>{t(UI.retry)}</button>
+			<a id="load-link" {...tr(UI.openLink)}>{t(UI.openLink)}</a>
+			<button type="button" id="load-cancel" {...tr(UI.cancel)}>{t(UI.cancel)}</button>
 		</div>
 
 		<!-- JSON 数据块不会被执行，CSP 不拦；< 转义防止文章标题里的 </script> 提前闭合 -->

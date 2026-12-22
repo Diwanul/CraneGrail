@@ -6,6 +6,8 @@ import { $, avatarBtn, boot, catsEl, d, EASE_IN, ident, reduce, root, run, S } f
 import { ensureList, loadCatalog } from './catalog';
 import { blocksIn, blocksOut, lists, noTrans, park, railGrow, railInstant, railShrink, railX, stageEl } from './list';
 import { focusActive, phase } from './navigation';
+import { fetchDoc, setPageInfo } from './document';
+import { cancelLoad, waitForPage } from './load';
 import { rememberPosition } from './progress';
 import { closeSearch, restoreSearch } from './search';
 import { catIndex, cats, emphasize, emphasizeNow, jumpTo, markCat, slideTo } from './track';
@@ -18,6 +20,7 @@ import { catIndex, cats, emphasize, emphasizeNow, jumpTo, markCat, slideTo } fro
 
 export const readerEl = $('#reader');
 const tocEl = $('#toc');
+const restart = $<HTMLButtonElement>('#read-start');
 export const homeButton = $<HTMLButtonElement>('#reader-home');
 // 试看的框线跟随本次站内导航，刷新文章和返回列表都保留。
 const scheme = new URLSearchParams(location.search).get('frame');
@@ -25,37 +28,22 @@ const preview = scheme ? '?frame=' + encodeURIComponent(scheme) : '';
 export let reading: Reader | null = null;
 let releasePosition: (() => void) | undefined;
 export let readBusy = false;
-/** 这次阅读是不是从主页点进来的（决定回主页时是后退还是改地址） */
-let openedFromHome = true;
-const docCache = new Map<string, Promise<HTMLElement | null>>();
+let needCatalog = !!boot.open;
+let historyChanged = false;
+let opening = false;
+let closeAfterEntry = false;
 
-function fetchDoc(href: string) {
-	const url = new URL(href, location.href).pathname;
-	let p = docCache.get(url);
-	if (!p) {
-		p = fetch(url)
-			.then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
-			.then((html) => {
-				const doc = new DOMParser().parseFromString(html, 'text/html');
-				const article = doc.querySelector<HTMLElement>('.reader-doc');
-				// 只缓存正文，释放页面外壳。
-				return article ? document.importNode(article, true) : null;
-			})
-			.catch(() => null);
-		docCache.set(url, p);
-		// 悬停预取失败后，点击时仍可重试。
-		p.then((doc) => {
-			if (!doc) docCache.delete(url);
-		});
-	}
-	return p;
+// 只允许退掉这个列表实际压入的那一条。外部链接和直接刷新不会误退到站外。
+function sameListEntry(slug: string) {
+	return history.state?.fromList === true && history.state.reading === slug && location.pathname === new URL('/' + slug + '/', location.origin).pathname;
 }
 
 /** 标示线在阅读时覆盖的纵向范围（目录排在里面） */
 // 章节行阅读时也留着，所以目录和正文一样只占文章区（stage）这一段，下面不多留白
 const tocSpan = (): [number, number] => {
 	const r = stageEl.getBoundingClientRect();
-	return [r.top + 40, r.bottom - 24];
+	const pad = Math.min(40, r.height * 0.12);
+	return [r.top + pad, r.bottom - Math.min(24, pad)];
 };
 
 const infoEl = $('#read-info');
@@ -88,58 +76,67 @@ function focusReader() {
 }
 
 function attachReader(node: HTMLElement) {
-	releasePosition = rememberPosition(readerEl, node, () => reading?.build());
+	releasePosition = rememberPosition(readerEl, node, () => reading?.build(), restart);
 	reading = new Reader(readerEl, node, tocEl, railX, tocSpan, reduce);
 }
 
 export async function openArticle(href: string, push = true) {
-	if (S.stage !== 'home' || S.entering || readBusy) return;
-	// 章节还在切换：等它停下再打开，不吞掉这次点击
-	while (phase !== 'idle') await new Promise((r) => setTimeout(r, 50));
-	if (S.stage !== 'home' || readBusy || reading) return;
-	readBusy = true;
-	const docP = fetchDoc(href);
+	if (S.stage !== 'home' || S.entering || readBusy || reading) return;
+	const path = new URL(href, location.href).pathname;
+	const from = location.href;
 	closeSearch();
+	const doc = await waitForPage(
+		path + preview,
+		async (signal) => {
+			const page = await fetchDoc(path, signal);
+			while (page && phase !== 'idle' && !signal.aborted) await new Promise((r) => setTimeout(r, 30));
+			return page;
+		},
+		() => openArticle(href, push),
+		() => {
+			if (!push && location.pathname === path) returnToList(history.state?.reading);
+			focusActive();
+		},
+	);
+	if (!doc || from !== location.href || S.stage !== 'home' || readBusy || reading || S.entering) return;
+	readBusy = opening = true;
+	if (push) history.pushState({ reading: doc.dataset.slug, fromList: true }, '', path + preview);
+	setPageInfo(doc);
 	catsEl.inert = tocEl.inert = true;
-	// 收卡片，同时取文章；其余章节卡片淡去（CSS：html.reading），只留当前这一格
+	homeButton.hidden = false;
 	root.classList.add('reading');
 	await blocksOut(lists[S.shownI]);
-	const doc = await docP;
-	if (!doc) {
-		// 取不到（离线等）：退回普通跳转
-		location.href = href;
-		return;
-	}
 	const node = doc.cloneNode(true) as HTMLElement;
 	applyLang(S.lang, node);
 	fillEmail(node);
-	if (isAbout(node)) {
-		// 上一篇退场时的横移不能影响头像的飞行落点。
+	const about = isAbout(node);
+	if (about) {
 		readerEl.style.transform = '';
 		aboutPrep(node);
 	}
 	readerEl.replaceChildren(node);
 	readerEl.scrollTop = 0;
-	// 从特殊分类进来的：章节行换到文章所属的普通分类
 	const want = node.dataset.cat ? catIndex(node.dataset.cat) : -1;
 	readCat = want >= 0 ? want : S.catI;
-	// About 整页居中，不要标示线：和章节行换格同时收掉
-	await Promise.all([ringTo(S.catI, readCat), isAbout(node) && railShrink()]);
+	// 分类与正文同时入场，等分类停稳再显示标题。About 先让标示线退场。
+	const ring = Promise.all([ringTo(S.catI, readCat), about && railShrink()]);
+	if (about) await ring;
 	fillInfo(node);
-	document.title = `${node.dataset.title ?? ''} · ${document.title.split(' · ').pop()}`;
-	if (push) history.pushState({ reading: node.dataset.slug }, '', new URL(href, location.href).pathname + preview);
 	attachReader(node);
-	// About 卷首：banner 上的头像和名字飞下来放大，称号、座右铭、图标随后淡入。
-	// 和正文淡入同时开始；正文这时不横移，否则飞行的落点会差那一段
-	const about = isAbout(node);
 	await Promise.all([
 		run(readerEl, about ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'translateX(0)' }], d(420)),
 		run(tocEl, [{ opacity: 0 }, { opacity: 1 }], d(420), { delay: d(120) }),
-		run(infoEl, [{ opacity: 0, transform: 'translate(-12px, -50%)' }, { opacity: 1, transform: 'translate(0, -50%)' }], d(420), { delay: d(60) }),
+		ring.then(() => run(infoEl, [{ opacity: 0, transform: 'translate(-12px, -50%)' }, { opacity: 1, transform: 'translate(0, -50%)' }], d(250))),
 		about && aboutIn(node, ident, d),
 	]);
-	readBusy = false;
-	focusReader();
+	readBusy = opening = false;
+	if (historyChanged) {
+		closeAfterEntry = false;
+		await syncHistory();
+	} else if (closeAfterEntry) {
+		closeAfterEntry = false;
+		await closeArticle();
+	} else focusReader();
 }
 
 /**
@@ -227,26 +224,35 @@ addEventListener('blur', () => glide(0));
 /** 正在读的是 About 版式（没有标示线） */
 export const aboutNow = () => !!reading && isAbout(readerEl.querySelector<HTMLElement>('.reader-doc'));
 
+function returnToList(slug?: string) {
+	if (slug && sameListEntry(slug)) history.back();
+	else if (location.pathname !== '/') history.replaceState(null, '', '/' + preview);
+}
+
 export async function closeArticle(pop = false) {
-	if (!reading || readBusy) return;
-	readBusy = true;
+	if (readBusy) {
+		if (!pop && opening) closeAfterEntry = true;
+		return;
+	}
+	if (!reading) return;
 	closeSearch();
-	homeButton.hidden = true;
-	// 直达正文时，无需等待或请求列表。首次返回主页再加载，失败则走普通首页。
-	if (!openedFromHome) {
-		if (!(await loadCatalog())) {
-			location.assign('/');
-			return;
-		}
+	// 直达正文不预取索引。第一次回主页时，保留可滚动正文和普通跳转入口。
+	if (needCatalog) {
+		const ok = await waitForPage('/' + preview, loadCatalog, () => closeArticle(pop), focusReader);
+		if (!ok || !reading || readBusy) return;
+		needCatalog = false;
 		restoreSearch();
 		ensureList(S.shownI);
 	}
+	readBusy = true;
+	homeButton.hidden = true;
+	const doc = readerEl.querySelector<HTMLElement>('.reader-doc');
+	if (!pop) returnToList(doc?.dataset.slug);
 	glideDir = 0;
 	scrollStop();
 	releasePosition?.();
 	releasePosition = undefined;
 	readerEl.inert = tocEl.inert = true;
-	const doc = readerEl.querySelector<HTMLElement>('.reader-doc');
 	const wasAbout = isAbout(doc);
 	if (wasAbout && readerEl.scrollTop < 40) await aboutOut(doc, ident, d);
 	await Promise.all([
@@ -266,24 +272,17 @@ export async function closeArticle(pop = false) {
 	readerEl.removeAttribute('aria-label');
 	avatarBtn.setAttribute('aria-label', UI.about[S.lang]);
 	root.classList.remove('reading');
-	// 章节行回到进来之前的那一格
-	await ringTo(readCat, S.catI);
+	const ring = ringTo(readCat, S.catI);
 	readCat = -1;
-	document.title = document.title.split(' · ').pop() ?? document.title;
-	if (!pop) {
-		// 从主页点进来的：后退一格回到「/」。直达的文章页（刷新、外链）：没有可退的那一格，原地改地址
-		if (openedFromHome) history.back();
-		else history.replaceState(null, '', '/' + preview);
-	}
-	openedFromHome = true;
-	catsEl.inert = false;
+	setPageInfo();
 	const L = lists[S.shownI];
 	park(L);
-	if (wasAbout) await railGrow();
-	await blocksIn(L);
+	await Promise.all([ring, wasAbout && railGrow(), blocksIn(L)]);
 	noTrans(L, false);
+	catsEl.inert = false;
 	readBusy = false;
-	focusActive();
+	if (historyChanged) await syncHistory();
+	else focusActive();
 }
 
 /** 邮箱：HTML 里只有占位，用户名和域名在 boot 里分开放，运行时才拼起来 */
@@ -307,8 +306,8 @@ export function startReading() {
 		aboutInstant(ident);
 		railInstant(0);
 	}
-	openedFromHome = false;
-	history.replaceState({ reading: node.dataset.slug }, '', location.pathname + preview + location.hash);
+
+	history.replaceState({ reading: node.dataset.slug, fromList: sameListEntry(node.dataset.slug!) }, '', location.pathname + preview + location.hash);
 	catsEl.inert = true;
 	lists[S.shownI].inert = true;
 	const want = node.dataset.cat ? catIndex(node.dataset.cat) : -1;
@@ -326,21 +325,41 @@ export function startReading() {
 	focusReader();
 }
 
-// 浏览器后退 / 前进
-addEventListener('popstate', (e) => {
-	const st = e.state as { reading?: string } | null;
-	if (reading && !st?.reading) closeArticle(true);
-	else if (!reading && st?.reading) openArticle(`/${st.reading}/`, false);
+// 所有过渡都在结束时重读最新历史记录，连按前进/后退只需对齐最后一次目标。
+async function syncHistory() {
+	if (readBusy) {
+		historyChanged = true;
+		return;
+	}
+	historyChanged = false;
+	const target = location.pathname === '/' ? null : history.state?.reading ?? decodeURIComponent(location.pathname.slice(1).replace(/\/$/, ''));
+	const slug = readerEl.querySelector<HTMLElement>('.reader-doc')?.dataset.slug;
+	if (S.stage !== 'home' || S.entering) {
+		if (target) location.reload();
+		return;
+	}
+	if (reading) {
+		if (!target) await closeArticle(true);
+		else if (slug === target) focusReader();
+		else location.reload();
+	} else if (target) await openArticle(location.pathname, false);
+	else focusActive();
+}
+
+addEventListener('popstate', () => {
+	cancelLoad(false);
+	void syncHistory();
 });
 
 // .stage 是 overflow: hidden，但文章卡片列会把它撑出可滚动的范围。浏览器的 scrollIntoView、
-// 页内锚点、焦点移动都可能把它滚走，整个阅读区就被顶上去（下边界跑到屏幕中间）。它永远不该滚
+// 页内锚点、焦点移动都可能把它滚走。只有静态列表和无脚本正文需要让舞台自己滚动。
 stageEl.addEventListener('scroll', () => {
+	if (!root.classList.contains('show-home') || root.classList.contains('fallback')) return;
 	if (stageEl.scrollTop || stageEl.scrollLeft) stageEl.scrollTo(0, 0);
 });
 
 // 鼠标悬停在已选中的卡片上时就先取文章，点开时几乎不用等
 stageEl.addEventListener('pointerover', (e) => {
 	const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('.block.active a');
-	if (a) fetchDoc(a.href);
+	if (a) fetchDoc(a.pathname);
 });
