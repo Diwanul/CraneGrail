@@ -52,7 +52,7 @@ function charsets(contentDir, siteDir, config) {
 	};
 	const ui = path.join(siteDir, 'src', 'lib', 'ui.ts');
 	if (fs.existsSync(ui)) {
-		const titleLabels = new Set(['back', 'home', 'backToCover', 'cover', 'restart', 'notFoundTitle', 'notFoundBack']);
+		const titleLabels = new Set(['back', 'home', 'backToCover', 'cover', 'restart', 'friends', 'notFoundTitle', 'notFoundBack']);
 		for (const [, key, label] of fs.readFileSync(ui, 'utf8').matchAll(/(\w+):\s*\{\s*zh:\s*'([^']*)'/gu)) {
 			add(titleLabels.has(key) ? title : body, label);
 		}
@@ -61,6 +61,7 @@ function charsets(contentDir, siteDir, config) {
 		config?.about?.author?.titles, config?.about?.blog?.titles]));
 	add(body, JSON.stringify([config?.cover?.slides, config?.copyright, config?.site?.author]));
 	add(all, JSON.stringify([config?.site, config?.about, config?.links]));
+	for (const { name, description } of config?.friends ?? []) add(all, JSON.stringify([name, description]));
 	for (const f of walk(path.join(contentDir, 'posts'))) {
 		if (!/\.mdx?$/i.test(f)) continue;
 		const source = fs.readFileSync(f, 'utf8');

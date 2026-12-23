@@ -4,8 +4,10 @@
 // 所以这里不能依赖任何只在独立页面才有的东西。
 import AboutHead from './AboutHead.astro';
 import FormattedDate from './FormattedDate.astro';
+import FriendLinks from './FriendLinks.astro';
+import { ABOUT } from '../lib/post-rules';
 import { postCategory } from '../lib/posts';
-import { t } from '../lib/site';
+import { config, t } from '../lib/site';
 import { tr, UI } from '../lib/ui';
 
 interface Props {
@@ -44,4 +46,5 @@ const home = postCategory(category);
 	<div class:list={['prose doc-body', { 'about-body': about }]}>
 		<slot />
 	</div>
+	{slug === ABOUT && config.friends.length > 0 && <FriendLinks />}
 </section>

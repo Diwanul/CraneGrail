@@ -49,6 +49,8 @@ export const DEFAULTS = {
 	pinned: [],
 	/** About 卷首头像下方的一排图标链接：[{ label, href, icon? }]。icon 不写按网址猜（github / x / bilibili / zhihu / weibo / steam / youtube / instagram / netease / rss / email / link） */
 	links: [],
+	/** /about/ 正文后的友链，按配置顺序显示。 */
+	friends: [],
 	/**
 	 * About 卷首（文章 frontmatter 写 layout: about 时）：两侧名字上方竖着一串称号，下方一句座右铭。
 	 * blog.motto 不写就用 site.description。
@@ -337,11 +339,11 @@ function normalize(cfg, contentDir) {
 	const checkAsset = (p, what) => {
 		if (!p) return null;
 		const rel = String(p).replace(/^\.?\//, '');
-		if (!rel.startsWith('assets/')) {
+		if (!rel.startsWith('assets/') || rel.includes('\\') || rel.split('/').includes('..')) {
 			warn(`${what}「${p}」必须放在内容目录的 assets/ 下，已忽略`);
 			return null;
 		}
-		if (!fs.existsSync(path.join(contentDir, rel))) {
+		if (!fs.statSync(path.join(contentDir, rel), { throwIfNoEntry: false })?.isFile()) {
 			warn(`${what}「${p}」不存在，已忽略`);
 			return null;
 		}
@@ -353,6 +355,33 @@ function normalize(cfg, contentDir) {
 		.map((s) => ({ ...s, image: checkAsset(s.image, '封面图') }))
 		.filter((s) => s.image);
 
+	// 友链以完整网址去重，保留同一域名下的不同站点。只使用本站托管的头像。
+	const friends = Array.isArray(cfg.friends) ? cfg.friends : [];
+	const friendUrls = new Set();
+	const friendText = (value, fallback = '') => {
+		if (!isLoc(value)) return loc(trimText(value) || fallback);
+		return {
+			zh: trimText(value.zh ?? value.en) || fallback,
+			en: trimText(value.en ?? value.zh) || fallback,
+		};
+	};
+	cfg.friends = friends.flatMap((friend, i) => {
+		const href = trimText(friend?.href);
+		if (!href) return [];
+		const url = URL.parse(href);
+		if (!url || !/^https?:\/\/[^/]/i.test(href) || /[\s\\]/.test(href) || url.username || url.password) {
+			warn(`第 ${i + 1} 条友链需要完整的 HTTP(S) 网址，已忽略`);
+			return [];
+		}
+		if (friendUrls.has(url.href)) return [];
+		friendUrls.add(url.href);
+		return [{
+			name: friendText(friend.name, url.hostname),
+			href: url.href,
+			description: friendText(friend.description),
+			avatar: checkAsset(trimText(friend.avatar), `第 ${i + 1} 条友链的头像`),
+		}];
+	});
 	cfg.site.url = String(cfg.site.url).replace(/\/+$/, '');
 
 	num(cfg.preview, 'port', DEFAULTS.preview.port, 1, 65535);

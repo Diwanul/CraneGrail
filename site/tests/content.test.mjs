@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
 import { buildCovers, losslessWebp } from '../scripts/build-covers.mjs';
@@ -15,7 +15,7 @@ function fixture(t) {
 	return dir;
 }
 
-test('连续读取配置时清空旧警告，忽略空链接和旧缩略图选项', (t) => {
+function configFile(t) {
 	const dir = fixture(t);
 	const previous = process.env.CONTENT_DIR;
 	process.env.CONTENT_DIR = dir;
@@ -23,7 +23,11 @@ test('连续读取配置时清空旧警告，忽略空链接和旧缩略图选�
 		if (previous === undefined) delete process.env.CONTENT_DIR;
 		else process.env.CONTENT_DIR = previous;
 	});
-	const file = join(dir, 'site.json');
+	return join(dir, 'site.json');
+}
+
+test('连续读取配置时清空旧警告，忽略空链接和旧缩略图选项', (t) => {
+	const file = configFile(t);
 	writeFileSync(file, JSON.stringify({
 		layout: { blockHeight: 'invalid', blockImageRatio: 1.5, blockGap: 0 },
 		links: [{}, { href: '   ' }, { href: ' /rss.xml ' }],
@@ -35,6 +39,34 @@ test('连续读取配置时清空旧警告，忽略空链接和旧缩略图选�
 	assert.ok(!('blockImageRatio' in config.layout));
 	assert.deepEqual(config.links.map((link) => link.href), ['/rss.xml']);
 	writeFileSync(file, '{}');
+	assert.deepEqual(loadContent().warnings, []);
+	assert.deepEqual(loadContent().config.friends, []);
+});
+
+test('友链只保留有效网址，按顺序去重，支持双语、域名回退和本地头像', (t) => {
+	const file = configFile(t);
+	const assets = join(dirname(file), 'assets');
+	mkdirSync(assets);
+	writeFileSync(join(assets, 'avatar.svg'), '<svg xmlns="http://www.w3.org/2000/svg" />');
+	writeFileSync(file, JSON.stringify({ friends: [
+		null, {}, { href: '  ', avatar: 'assets/missing.jpg' },
+		{ href: ' HTTPS://Example.org ', name: { zh: ' 远山 ', en: 'Hills' }, description: ' 游记 ', avatar: './assets/avatar.svg' },
+		{ href: 'https://example.org/', name: '不重复' },
+		{ href: 'http://example.net/blog/', description: { zh: '随笔' }, avatar: 'assets/missing.jpg' },
+		{ href: 'javascript:alert(1)' }, { href: '//example.com/' }, { href: 'https://bad name/' },
+		{ href: 'https://user:password@example.net/' },
+		{ href: 'https://example.org/blog', name: { zh: '  ', en: 'Blog' }, avatar: 'assets/../site.json' },
+	] }));
+	const { config, warnings } = loadContent();
+	assert.deepEqual(config.friends, [
+		{ href: 'https://example.org/', name: { zh: '远山', en: 'Hills' }, description: { zh: '游记', en: '游记' }, avatar: 'assets/avatar.svg' },
+		{ href: 'http://example.net/blog/', name: { zh: 'example.net', en: 'example.net' }, description: { zh: '随笔', en: '随笔' }, avatar: null },
+		{ href: 'https://example.org/blog', name: { zh: 'example.org', en: 'Blog' }, description: { zh: '', en: '' }, avatar: null },
+	]);
+	assert.equal(warnings.length, 6);
+	assert.doesNotMatch(warnings.join(' '), /password/);
+	writeFileSync(file, JSON.stringify({ friends: [{ name: '预留', href: '   ' }] }));
+	assert.deepEqual(loadContent().config.friends, []);
 	assert.deepEqual(loadContent().warnings, []);
 });
 
@@ -78,9 +110,9 @@ test('补充字形按需更新，首页字库保持原版本，草稿不影响�
 	copyFileSync(new URL('../package-lock.json', import.meta.url), join(dir, 'package-lock.json'));
 	copyFileSync(new URL('../src/assets/fonts/atkinson-regular.woff', import.meta.url), join(dir, 'sample.woff'));
 	const post = join(dir, 'posts', 'sample.md');
-	const build = async (body) => {
+	const build = async (body, friends = []) => {
 		writeFileSync(post, '---\r\ntitle: Café\r\ndescription: À propos\r\n---\r\n' + body);
-		await buildFonts(dir, dir, { titleZh: 'sample.woff', bodyZh: 'sample.woff' });
+		await buildFonts(dir, dir, { titleZh: 'sample.woff', bodyZh: 'sample.woff' }, { friends });
 		const css = readFileSync(join(dir, 'src', 'styles', 'fonts.generated.css'), 'utf8');
 		assert.match(css, /unicode-range: .*U\+e9/);
 		return Object.fromEntries([...css.matchAll(/\/site-fonts\/(\w+)\.woff2\?v=([\da-f]{16})/g)].map(([, key, version]) => [key, version]));
@@ -92,6 +124,11 @@ test('补充字形按需更新，首页字库保持原版本，草稿不影响�
 	assert.ok(a.bodyZhText && b.bodyZhText && a.bodyZhText !== b.bodyZhText);
 	writeFileSync(join(dir, 'posts', 'draft.md'), '---\ntitle: Ü\ndraft: true\n---\nÇ');
 	assert.deepEqual(await build('ß ñ'), b);
+	const c = await build('ß ñ', [{ name: 'Über', description: 'Ç' }]);
+	assert.equal(c.titleZh, b.titleZh);
+	assert.equal(c.bodyZh, b.bodyZh);
+	assert.notEqual(c.titleZhText, b.titleZhText);
+	assert.notEqual(c.bodyZhText, b.bodyZhText);
 });
 
 test('无损封面保留尺寸和透明像素，跳过带 ICC 的 PNG 和其他格式，缓存损坏时重新验证', async (t) => {

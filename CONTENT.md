@@ -27,6 +27,7 @@
 | `categories` | 无 → 置顶、最新 + 文章里出现过的分类 + 其他 | `[{ "id", "label", "icon"? }]`，按顺序排在主页底部。`icon` 可以是 `assets/` 下的图片，也可以是内置图标名（`pinned` `latest` `other` `search` `game` `thoughts` `life` `books` `film` `music` `code` `travel` `generic`）；不写时按 `id` 找同名内置图标，找不到用 `generic`。见下面的「特殊分类」 |
 | `pinned` | `[]` | 文章 slug 列表，按这个顺序组成「置顶」分类，并在「最新」里带「置顶」标记 |
 | `links` | `[]` | `[{ "label", "href", "icon"? }]`。主页不显示，在 About 卷首头像下方排成一排图标（`email` 也会排进去）。只显示配置了非空 `href` 的条目，未配置、空字符串或只有空格都不显示。`icon` 是内置图标名（`github` `x` `bilibili` `zhihu` `weibo` `steam` `youtube` `instagram`（也可写 `ins`）`netease`（网易云音乐）`rss` `email` `link`）或 `assets/` 下的图片；不写按网址猜。内置图标统一使用单色、圆头细线稿 |
+| `friends` | `[]` | [友链](#友链)只显示在「关于」页正文末尾，按数组顺序排列。没有有效网址时整个区块隐藏 |
 | `about` | 都空 | About 卷首两侧名字的称号和座右铭：`{ "author": { "titles": [...], "motto" }, "blog": { "titles": [...], "motto" } }`。`titles` 可以是一个或一串（竖着排在名字上方，第一个在最上面），每项都可以写成 `{ "zh", "en" }`；`blog.motto` 不写用 `site.description` |
 | `copyright` | 无 → `© 年份 作者` | 主页最下方的版权行；写 `""` 不显示 |
 | `email` | 无 | `{ "user", "domain" }`。两项都填了才显示邮箱图标，任一项缺失、留空或只有空格时隐藏。地址拆开存放，避免直接出现在网页源码里 |
@@ -122,11 +123,37 @@
 
 主页头像打开 `posts/about.md`，也可以直接访问 `/about/`。这篇文章按 `category` 归类，可以搜索，也可以手动置顶。它不出现在「最新」和 RSS 里。这条规则只看地址，其他写了 `layout: about` 的文章仍正常收录。
 
-它可以用专门的版式：frontmatter 写 `layout: about`，正文前多一个卷首。打开时 banner 上的头像和两侧名字飞下来、放大成卷首；随后名字上方向上淡入称号（`about.*.titles`，可以竖着一串），下方淡入座右铭（`about.*.motto`），头像背后散出一排图标链接落到头像下方（`links` + `email`）。点卷首的大头像同样回主页。剩下的内容就是 markdown 正文。不写 `layout` 就是普通文章的版式；任何文章都可以写 `layout: about`。没有 `about.md` 时，`/about/` 给一页空的 About 版式（「这里暂时还空着」）。
+在 frontmatter 写 `layout: about`，正文前就会多一个卷首。打开时，顶栏头像和两侧名字飞下来、放大成卷首。称号（`about.*.titles`）在名字上方依次淡入，座右铭（`about.*.motto`）在下方淡入，图标链接（`links` 和 `email`）从头像背后散开，落在头像下方。点击大头像可以回到主页。
+
+任何文章都可以使用 `layout: about`，省略 `layout` 时使用普通文章版式。没有 `about.md` 时，`/about/` 仍会显示卷首和已配置的友链。如果也没有友链，卷首下方会显示「这里暂时还空着」。
 
 文章页和 About 都用主页同一个外壳渲染（直接打开或刷新也一样），关闭后回到主页。
 
 浏览器通过 `localStorage` 按文章地址保存阅读位置，数据只留在本机。重新打开时优先恢复到原来的段落，段落数量改变时按全文比例定位。滚到顶部会清除该篇记录。带锚点的直达链接优先定位到指定章节。「关于」不记进度，禁用本地存储时仍可正常阅读。
+
+### 友链
+
+在 `site.json` 顶层的 `friends` 数组里，每个站点写一个对象。它和头像下的 `links` 分开配置。
+
+```json
+{
+  "friends": [
+    {
+      "name": "远山来信",
+      "href": "https://example.org/",
+      "description": "写在旅途中的短笺。",
+      "avatar": "assets/friends/hills.webp"
+    },
+    { "name": "纸上星河", "href": "https://example.net/" }
+  ]
+}
+```
+
+- `href` 是唯一必填项，使用完整的 `https://` 或 `http://` 网址。空白或无效网址会跳过，重复网址只保留第一条。点击后在新标签页打开。
+- `name` 和 `description` 支持中英文。站名留空时显示域名，简介留空时只显示站名。
+- `avatar` 填内容目录下的本地图片路径。省略或找不到图片时用站名首字，不会向友站请求头像。
+
+友链只显示在 `/about/` 的末尾，其他使用 `layout: about` 的文章不受影响。
 
 ## 阅读
 

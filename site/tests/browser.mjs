@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
+import { loadContent } from '../scripts/load-content.mjs';
 import { article, base, boot, headers, launch, makePage, posts, read } from './browser-page.mjs';
 
 let browser;
@@ -19,6 +20,36 @@ async function page(t, options = {}, path = '/') {
 
 const href = article && '/' + article.slug + '/';
 const articleTest = { skip: !article };
+
+test('友链只出现在关于页末尾，首页进入和无脚本直达一致，空列表不占位', async (t) => {
+	const { config: { friends, links, email, defaultLang } } = loadContent();
+	const home = await page(t, { home: true });
+	await home.ready();
+	assert.equal(await home.locator('.friends').count(), 0);
+	await home.locator('#avatar-btn').click();
+	await home.read();
+	const direct = await page(t, { js: false, width: 320 }, '/about/');
+	for (const p of [home, direct]) {
+		if (await p.locator('.about-head').count()) {
+			assert.equal(await p.locator('.ah-links a').count(), links.length + Number(!!email));
+		}
+		assert.equal(await p.locator('.friends').count(), Number(friends.length > 0));
+		if (!friends.length) continue;
+		assert.equal(await p.locator('.about-empty').count(), 0);
+		const list = p.locator('.reader-doc > .doc-body + .friends:last-child .friend-list');
+		assert.deepEqual(await list.locator('.friend-name').allTextContents(), friends.map((f) => f.name[defaultLang]));
+		assert.deepEqual(await list.locator('a[target="_blank"][rel~="noopener"]').evaluateAll((items) => items.map((a) => a.href)),
+			friends.map((f) => f.href));
+		await list.scrollIntoViewIfNeeded();
+		await list.locator('img').evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+		assert.equal(await list.locator('.friend-avatar').count(), friends.length);
+		assert.ok(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
+		assert.ok(await list.locator('a').first().isVisible());
+	}
+	for (const { slug } of posts) {
+		if (slug !== 'about') assert.doesNotMatch(read(slug + '/index.html'), /<section class="friends"/);
+	}
+});
 
 const mathPost = posts.find((p) => p.slug !== 'about' && read(p.slug + '/index.html').includes('class="katex"'));
 test('从首页点入和无脚本直达都可阅读公式，首页不预载数学字体', { skip: !mathPost }, async (t) => {

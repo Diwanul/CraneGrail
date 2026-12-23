@@ -14,6 +14,8 @@ export const UI = {
 	retry: { zh: '重试', en: 'Retry' },
 	openLink: { zh: '直接打开', en: 'Open link' },
 	about: { zh: '关于', en: 'About' },
+	friends: { zh: '友链', en: 'Friends' },
+	newTab: { zh: '在新标签页打开', en: 'Opens in a new tab' },
 	aboutEmpty: { zh: '这里暂时还空着。', en: 'Nothing here yet.' },
 	search: { zh: '搜索', en: 'Search' },
 	closeSearch: { zh: '收起搜索', en: 'Close search' },

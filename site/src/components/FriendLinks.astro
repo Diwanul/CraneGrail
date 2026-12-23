@@ -1,0 +1,40 @@
+---
+import { Image } from 'astro:assets';
+import { asset, config, t } from '../lib/site';
+import { tr, UI } from '../lib/ui';
+
+// 按字素取首字，保留组合字符和多码点表情。
+const letters = new Intl.Segmenter();
+const initial = (name: string) => letters.segment(name).containing(0)?.segment ?? '';
+---
+
+<section class="friends" aria-labelledby="friends-title">
+	<h2 id="friends-title" {...tr(UI.friends)}>{t(UI.friends)}</h2>
+	<ul class="friend-list" role="list">
+		{config.friends.map(({ name, href, description, avatar }) => {
+			const image = asset(avatar);
+			const monogram = { zh: initial(name.zh), en: initial(name.en) };
+			return (
+				<li>
+					<a class="friend-link" href={href} target="_blank" rel="noopener noreferrer">
+						{image ? (
+							<Image class="friend-avatar" src={image} alt="" width={96} height={96} fit="cover" loading="lazy" />
+						) : (
+							<span class="friend-avatar" aria-hidden="true" {...tr(monogram)}>{t(monogram)}</span>
+						)}
+						<span class="friend-copy">
+							<span class="friend-name" {...tr(name)}>{t(name)}</span>
+							{(description.zh || description.en) && (
+								<span class="friend-description" {...tr(description)}>{t(description)}</span>
+							)}
+						</span>
+						<svg viewBox="0 0 16 16" aria-hidden="true">
+							<path d="M3 13 13 3M4.5 3H13v8.5" />
+						</svg>
+						<span class="sr-only" {...tr(UI.newTab)}>{t(UI.newTab)}</span>
+					</a>
+				</li>
+			);
+		})}
+	</ul>
+</section>

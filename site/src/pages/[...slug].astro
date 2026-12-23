@@ -1,12 +1,12 @@
 ---
 // 文章直接挂在根路径下：/<slug>/。页面就是站点外壳，文章预先放进阅读区（见 layouts/HomePage.astro）
-// About 也是普通文章（posts/about.md），只是主页头像多一个入口；没写这篇时 /about/ 给一页空的 About 版式
+// 主页头像打开 posts/about.md。没写这篇时 /about/ 仍显示卷首和已配置的友链。
 import { render } from 'astro:content';
 import ArticleBody from '../components/ArticleBody.astro';
 import HomePage from '../layouts/HomePage.astro';
 import { ABOUT } from '../lib/post-rules';
 import { getSortedPosts, type Post } from '../lib/posts';
-import { t } from '../lib/site';
+import { config, t } from '../lib/site';
 import { tr, UI } from '../lib/ui';
 
 export async function getStaticPaths() {
@@ -30,7 +30,7 @@ const title = d?.title ?? t(UI.about);
 			</ArticleBody>
 		) : (
 			<ArticleBody slug={ABOUT} title={title} layout="about" plain>
-				<p class="about-empty" {...tr(UI.aboutEmpty)}>{t(UI.aboutEmpty)}</p>
+				{!config.friends.length && <p class="about-empty" {...tr(UI.aboutEmpty)}>{t(UI.aboutEmpty)}</p>}
 			</ArticleBody>
 		)
 	}

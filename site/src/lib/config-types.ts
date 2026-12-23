@@ -43,6 +43,7 @@ export interface SiteConfig {
 	pinned: string[];
 	/** icon：内置图标名（github / x / email / link …）或 assets/ 下的图片 */
 	links: { label: Loc; href: string; icon: string }[];
+	friends: { name: Loc; href: string; description: Loc; avatar: string | null }[];
 	/** About 卷首两侧名字的称号（竖着排，上面的在最上）和座右铭 */
 	about: { author: AboutSide; blog: AboutSide };
 	fonts: {

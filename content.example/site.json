@@ -155,6 +155,19 @@
       "icon": "rss"
     }
   ],
+  "friends": [
+    {
+      "name": { "zh": "远山来信", "en": "Letters from the Hills" },
+      "href": "https://example.org/",
+      "description": { "zh": "写在旅途中的短笺。", "en": "Notes from the road." },
+      "avatar": "assets/avatar.svg"
+    },
+    {
+      "name": { "zh": "纸上星河", "en": "Paper Skies" },
+      "href": "https://example.net/",
+      "description": { "zh": "读过的书，看过的电影。", "en": "Books and films." }
+    }
+  ],
   "about": {
     "author": {
       "titles": [
