@@ -29,13 +29,16 @@ export function restoreSession() {
 	S.catI = i;
 }
 
-export function save() {
+export function save(pendingSearch?: string) {
 	for (const l of lists) {
 		const b = l.children[S.selBy[l.dataset.cat!] ?? 0];
 		if (b instanceof HTMLElement && b.dataset.slug) sel[l.dataset.cat!] = b.dataset.slug;
 	}
 	try {
-		sessionStorage.setItem(KEY, JSON.stringify({ cat: lists[S.catI].dataset.cat!, sel, slide: S.slideI, q: S.query } satisfies Saved));
+		if (pendingSearch) delete sel.search;
+		sessionStorage.setItem(KEY, JSON.stringify({
+			cat: pendingSearch ? 'search' : lists[S.catI].dataset.cat!, sel, slide: S.slideI, q: pendingSearch ?? S.query,
+		} satisfies Saved));
 	} catch {
 		/* 隐私模式或存储被禁 */
 	}

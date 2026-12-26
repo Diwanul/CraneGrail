@@ -9,7 +9,7 @@ import { waitForPage } from './home/load';
 import { blocksIn, blocksOut, buildRail, cardsInstant, layout, lists, noTrans, park, railGrow, railInstant, railShrink, rebuildCards } from './home/list';
 import { focusActive, phase } from './home/navigation';
 import { aboutNow, closeArticle, readBusy, readCat, reading, startReading } from './home/reading';
-import { bindSearch, closeSearch, restoreSearch } from './home/search';
+import { bindSearch, closeSearch, restoreSearch, showSearch } from './home/search';
 import { restoreSession, save, saved } from './home/session';
 import { buildCatFrames, emphasizeNow, jumpTo, markCat, railFoot, searchCard } from './home/track';
 
@@ -43,7 +43,8 @@ function fallback() {
 }
 
 async function prepareHome() {
-	if (!(await loadCatalog())) return false;
+	// 已在首页时直接保留静态入口，失效的索引不能反复触发刷新。
+	if (await loadCatalog() !== true) return false;
 	restoreSearch();
 	ensureList(S.catI);
 	return true;
@@ -51,7 +52,13 @@ async function prepareHome() {
 
 /** 刷新或站内返回时，索引尚未就绪也能浏览静态列表。 */
 function restoreHome() {
-	if (!saved || boot.open) return false;
+	if (boot.open) return false;
+	// 版本过期时直接回主页。来源被浏览器隐藏或禁用存储也不重播封面。
+	if (location.hash === '#home') {
+		history.replaceState(history.state, '', location.pathname + location.search);
+		return true;
+	}
+	if (!saved) return false;
 	const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
 	if (nav?.type === 'reload' || nav?.type === 'back_forward') return true;
 	try {
@@ -190,10 +197,10 @@ async function start() {
 		}
 	}
 	bindInput(enterHome, backToCover);
-	bindSearch(async () => {
+	bindSearch(async (query) => {
 		while (readBusy) await wait(30);
-		if (reading) await closeArticle();
-		return !reading && !readBusy;
+		if (reading) await closeArticle(false, query);
+		else showSearch(query);
 	});
 	// 站内回来接着用原来那张；第一次进来随机挑一张
 	const back = saved && Number.isInteger(saved.slide) && saved.slide >= 0 && saved.slide < boot.slides.length;

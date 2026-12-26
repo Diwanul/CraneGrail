@@ -9,7 +9,8 @@ import { focusActive, phase } from './navigation';
 import { fetchDoc, setPageInfo } from './document';
 import { cancelLoad, waitForPage } from './load';
 import { rememberPosition } from './progress';
-import { closeSearch, restoreSearch } from './search';
+import { closeSearch, restoreSearch, showSearch } from './search';
+import { save } from './session';
 import { catIndex, cats, emphasize, emphasizeNow, jumpTo, markCat, slideTo } from './track';
 
 // 在主页里就地打开文章：背景、banner、头像、标示线都不动，只换内容区——
@@ -229,7 +230,7 @@ function returnToList(slug?: string) {
 	else if (location.pathname !== '/') history.replaceState(null, '', '/' + preview);
 }
 
-export async function closeArticle(pop = false) {
+export async function closeArticle(pop = false, query?: string) {
 	if (readBusy) {
 		if (!pop && opening) closeAfterEntry = true;
 		return;
@@ -238,8 +239,15 @@ export async function closeArticle(pop = false) {
 	closeSearch();
 	// 直达正文不预取索引。第一次回主页时，保留可滚动正文和普通跳转入口。
 	if (needCatalog) {
-		const ok = await waitForPage('/' + preview, loadCatalog, () => closeArticle(pop), focusReader);
-		if (!ok || !reading || readBusy) return;
+		const result = await waitForPage('/' + preview, loadCatalog, () => closeArticle(pop, query), focusReader);
+		if (!result || !reading || readBusy) return;
+		if (result === 'expired') {
+			// 旧标签页的版本已经下线。只从直达页跳转一次，携带刚提交的搜索。
+			save(query);
+			if (location.pathname === '/') location.reload();
+			else location.replace('/' + preview + '#home');
+			return;
+		}
 		needCatalog = false;
 		restoreSearch();
 		ensureList(S.shownI);
@@ -283,6 +291,7 @@ export async function closeArticle(pop = false) {
 	readBusy = false;
 	if (historyChanged) await syncHistory();
 	else focusActive();
+	if (query && !reading && !readBusy && S.stage === 'home') showSearch(query);
 }
 
 /** 邮箱：HTML 里只有占位，用户名和域名在 boot 里分开放，运行时才拼起来 */

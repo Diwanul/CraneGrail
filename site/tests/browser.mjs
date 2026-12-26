@@ -337,3 +337,164 @@ test('减弱动态效果时停止轮播，手动切图可用，损坏图片不�
 	assert.ok(await p.locator('#back-cover').isVisible());
 	assert.equal(await p.locator('.veil').evaluate((el) => Number(getComputedStyle(el).opacity)), 1 - boot.dim);
 });
+
+test('直达文章时重试继续搜索，旧索引下线则用新主页恢复搜索', articleTest, async (t) => {
+	for (const status of [503, 404, 410]) {
+		let requests = 0;
+		const p = await page(t, { intercept: async ({ name, route }) => {
+			if (status === 410 && name === href) {
+				await route.fulfill({ body: read(href.slice(1) + 'index.html'), contentType: 'text/html',
+					headers: { ...headers, 'Referrer-Policy': 'no-referrer' } });
+				return true;
+			}
+			if (name !== boot.indexURL || ++requests > 1) return;
+			await route.fulfill({ status, body: 'unavailable' });
+			return true;
+		} }, href + '?frame=vault-echo');
+		await p.read();
+		await p.locator('#search-btn').click();
+		await p.locator('#search-input').fill(article.title);
+		await p.keyboard.press('Enter');
+		if (status === 503) {
+			await p.locator('#load-retry').click();
+		} else {
+			await p.waitForURL(base + '/?frame=vault-echo');
+			if (status === 410) assert.equal(await p.evaluate(() => document.referrer), '');
+		}
+		await p.locator('.list[data-cat="search"]:not([hidden])[data-open="1"]:not([inert]) .block.active').waitFor();
+		assert.equal(await p.locator('#search-input').inputValue(), article.title);
+		assert.equal(await p.evaluate(() => JSON.parse(sessionStorage.getItem('home:v2')).q), article.title);
+		assert.equal(p.requests.filter((path) => path === '/').length, status === 503 ? 0 : 1);
+		assert.equal(await p.locator('#load-notice').isHidden(), true);
+	}
+});
+
+test('失效的文章索引只跳转一次，主页仍然提供静态入口', articleTest, async (t) => {
+	const p = await page(t, { intercept: async ({ name, route }) => {
+		if (name !== boot.indexURL) return;
+		await route.fulfill({ status: 404, body: 'missing' });
+		return true;
+	} }, href);
+	await p.read();
+	await p.locator('#reader-home').click();
+	await p.locator('html.fallback #post-links').waitFor();
+	assert.equal(p.requests.filter((path) => path === '/').length, 1);
+	assert.equal(await p.locator('#post-links a').count(), posts.length);
+});
+
+test('嵌套折叠的锚点、展开状态和阅读位置随文章恢复，直达锚点优先', articleTest, async (t) => {
+	const content = '<a id="jump" href="#fold-target">跳转</a>' +
+		'<details class="fold" id="start-open" open><summary>初始展开</summary><div class="fold-body"><p>正文</p></div></details>' +
+		'<p>上文</p>'.repeat(30) +
+		'<details class="fold" id="outer"><summary>外层</summary><div class="fold-body">' +
+		'<details class="fold" id="inner"><summary>内层</summary><div class="fold-body">' +
+		'<p>前</p>'.repeat(15) + '<h2 id="fold-target">嵌套标题</h2>' + '<p>后</p>'.repeat(35) +
+		'</div></details></div></details><p>下文</p>';
+	for (const width of [390, 1366]) {
+		const p = await page(t, { width, height: 750, intercept: async ({ name, route, file }) => {
+			if (name !== href) return;
+			const body = readFileSync(file, 'utf8').replace(/(<div class="prose doc-body[^"]*">)/, '$1' + content);
+			await route.fulfill({ body, headers, contentType: 'text/html' });
+			return true;
+		} }, href);
+		const check = async () => {
+			await p.read();
+			await p.evaluate(() => document.fonts.ready);
+			await p.locator('#outer[open] #inner[open] #fold-target').waitFor();
+			await p.waitForFunction(() => {
+				const h = document.querySelector('#fold-target').getBoundingClientRect();
+				const r = document.querySelector('#reader').getBoundingClientRect();
+				return h.top >= r.top && h.bottom <= r.bottom;
+			});
+			assert.equal(await p.locator('.toc-item[href="#fold-target"]').count(), 1);
+		};
+		await p.read();
+		await p.locator('#start-open summary').click();
+		await p.locator('#start-open:not([open])').waitFor();
+		await p.locator('#jump').click();
+		await check();
+		assert.equal(new URL(p.url()).hash, '');
+		await p.reload();
+		await check();
+		assert.ok(await p.locator('#start-open:not([open])').count());
+		await p.locator('#reader-home').click();
+		await p.ready();
+		await p.open(href + '#fold-target');
+		await check();
+	}
+});
+
+test('缩放滚轮和多指手势不导航，单指上滑仍能选择文章', { skip: posts.filter((post) => post.slug !== 'about').length < 2 }, async (t) => {
+	const p = await page(t, { home: true, width: 390, height: 844 });
+	await p.ready();
+	const selected = () => p.active.getAttribute('href');
+	const first = await selected();
+	for (const key of ['ctrlKey', 'metaKey']) {
+		await p.locator('#stage').dispatchEvent('wheel', { bubbles: true, deltaY: 110, [key]: true });
+		assert.equal(await selected(), first);
+	}
+	const swipe = (multi) => p.evaluate((multi) => {
+		const target = document.querySelector('#stage');
+		const touch = (identifier, clientY) => new Touch({ target, identifier, clientY, clientX: 130 });
+		const event = (type, touches, changedTouches) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, touches, changedTouches }));
+		const a = touch(1, 420), b = touch(2, 300), c = touch(1, 180);
+		event('touchstart', [a], [a]);
+		if (multi) {
+			event('touchstart', [a, b], [b]);
+			event('touchend', [c], [b]);
+		}
+		event('touchend', [], [c]);
+	}, multi);
+	await swipe(true);
+	assert.equal(await selected(), first);
+	await swipe(false);
+	assert.notEqual(await selected(), first);
+});
+
+test('鼠标停留在台词或出处时暂停，移开后继续，返回入口只有文字', { skip: boot.slides.length < 2 }, async (t) => {
+	const p = await page(t, { reduce: false, intercept: async ({ name, route, file }) => {
+		if (name !== '/') return;
+		const body = readFileSync(file, 'utf8').replace(/"interval":\d+/, '"interval":550')
+			.replace(/"speed":[\d.]+/, '"speed":10').replace(/"coverSpeed":[\d.]+/, '"coverSpeed":10');
+		await route.fulfill({ body, headers, contentType: 'text/html' });
+		return true;
+	} });
+	await p.cover();
+	const slide = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('home:v2')).slide);
+	// 模拟下一张图解码很慢。自动切图已经开始等待时，悬停仍应让当前台词留在原位。
+	await p.evaluate(() => {
+		const decode = HTMLImageElement.prototype.decode;
+		HTMLImageElement.prototype.decode = async function () {
+			HTMLImageElement.prototype.decode = decode;
+			await new Promise((resolve) => { window.resumeDecode = resolve; });
+			return decode.call(this);
+		};
+	});
+	await p.waitForFunction(() => !!window.resumeDecode);
+	const quote = p.locator('#line:visible, #source:visible').first();
+	if (await quote.count()) await quote.hover();
+	await p.evaluate(() => window.resumeDecode());
+	for (const selector of ['#line', '#source']) {
+		const target = p.locator(selector);
+		if (!await target.isVisible()) continue;
+		await target.hover();
+		await p.waitForTimeout(900);
+		assert.equal(await slide(), 0);
+	}
+	if (await quote.count()) {
+		await p.keyboard.press('ArrowRight');
+		await p.waitForFunction(() => JSON.parse(sessionStorage.getItem('home:v2')).slide === 1);
+		await p.cover();
+	}
+	const expected = ((await slide()) + 1) % boot.slides.length;
+	await p.mouse.move(640, 120);
+	await p.waitForFunction((expected) => JSON.parse(sessionStorage.getItem('home:v2')).slide === expected, expected);
+	await p.keyboard.press('Enter');
+	await p.ready();
+	assert.equal(await p.locator('.reader-home svg').count(), 0);
+	assert.equal(await p.locator('#back-cover').innerText(), '回到封面');
+	await p.setViewportSize({ width: 390, height: 844 });
+	assert.equal(await p.locator('#back-cover').innerText(), '封面');
+	const box = await p.locator('#back-cover').boundingBox();
+	assert.ok(box.width >= 44 && box.height >= 44);
+});

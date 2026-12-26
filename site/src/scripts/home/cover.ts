@@ -333,13 +333,37 @@ export function veilInstant() {
 // ---------------------------------------------------------------- 幻灯片流水线
 
 let timer = 0;
-export function schedule() {
+let hoveringText = false;
+export function unschedule() {
 	clearTimeout(timer);
-	if (!reduce && S.stage === 'cover' && phase === 'idle' && N > 1 && !document.hidden) {
-		timer = window.setTimeout(() => nextSlide(1), boot.interval);
+	timer = 0;
+}
+export function schedule() {
+	unschedule();
+	if (!hoveringText && !reduce && S.stage === 'cover' && phase === 'idle' && N > 1 && !document.hidden) {
+		// 慢图解码期间仍允许悬停和手动切换。计时器被取消或重置后，丢弃迟到的结果。
+		const cycle = window.setTimeout(async () => {
+			const slide = await findSlide(gen, 1);
+			if (cycle !== timer) return;
+			if (slide) await nextSlide(1, slide);
+			else schedule();
+		}, boot.interval);
+		timer = cycle;
 	}
 }
-export const unschedule = () => clearTimeout(timer);
+// 台词和出处的悬停只控制自动播放。移开后给读者完整的停留时间，触屏点击不会留下悬停状态。
+for (const text of [line, source]) {
+	text.addEventListener('pointerenter', (e) => {
+		if (e.pointerType !== 'mouse') return;
+		hoveringText = true;
+		unschedule();
+	});
+	text.addEventListener('pointerleave', (e) => {
+		if (e.pointerType !== 'mouse') return;
+		hoveringText = false;
+		schedule();
+	});
+}
 document.addEventListener('visibilitychange', () => (document.hidden ? unschedule() : schedule()));
 motion.addEventListener('change', schedule);
 
@@ -367,7 +391,7 @@ async function showText(i: number, my: number) {
 	schedule();
 }
 
-export async function nextSlide(dir: 1 | -1) {
+export async function nextSlide(dir: 1 | -1, decoded?: Awaited<ReturnType<typeof findSlide>>) {
 	if (!canSlide()) return;
 	unschedule();
 	const my = ++gen;
@@ -375,7 +399,7 @@ export async function nextSlide(dir: 1 | -1) {
 	phase = 'front';
 	refreshEdge(); // 切换中暗影和箭头先收起来
 	// 慢图先等解码，失败时仍能读原来的台词。旧请求即使晚到也不动背景。
-	const slide = await findSlide(my, dir);
+	const slide = decoded ?? await findSlide(my, dir);
 	if (!alive()) return;
 	if (!slide) {
 		await showText(S.slideI, my);

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { loadContent } from '../scripts/load-content.mjs';
+import { checkPublication, readBoot as boot } from '../scripts/release-check.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, dist), 'utf8');
-const boot = (html) => JSON.parse(html.match(/<script[^>]+id="boot"[^>]*>(.*?)<\/script>/s)[1]);
 
 test('首页和每篇文章引用同一份索引，直达页不重复携带列表', () => {
 	const home = read('index.html');
@@ -45,6 +46,13 @@ test('首页隐藏返回按钮，直达文章和关于页时显示返回按钮�
 	const { posts } = JSON.parse(read(boot(home).indexURL.slice(1)));
 	const button = (html) => html.match(/<button [^>]*id="reader-home"[^>]*>/)?.[0] ?? '';
 	assert.match(button(home), /\shidden\b/);
+	const returns = [...home.matchAll(/<button [^>]*id="(?:reader-home|back-cover)"[^>]*>(.*?)<\/button>/gs)];
+	assert.equal(returns.length, boot(home).slides.length ? 2 : 1);
+	for (const [, body] of returns) {
+		assert.doesNotMatch(body, /<svg|<img/);
+		assert.match(body, /class="back-label"/);
+		assert.match(body, /class="home-label"/);
+	}
 	for (const slug of new Set(['about', ...posts.map((p) => p.slug)])) {
 		const page = read(slug + '/index.html');
 		assert.match(page, /<html [^>]*class="reading"/);
@@ -69,11 +77,10 @@ test('分类按钮、计数和列表一一对应，空分类隐藏，空站保�
 	assert.deepEqual(new Map(cards.map(([, id, body]) => [id, Number(body.match(/class="cat-count">(\d+)</)[1])])), expected);
 });
 
-test('RSS 只列文章，关于页仍可直达', () => {
-	const { posts } = JSON.parse(read(boot(read('index.html')).indexURL.slice(1)));
-	const xml = read('rss.xml');
-	const links = [...xml.matchAll(/<item>(.*?)<\/item>/gs)].map(([, item]) =>
-		decodeURIComponent(new URL(item.match(/<link>(.*?)<\/link>/)[1]).pathname));
-	assert.deepEqual(links, posts.filter((p) => p.slug !== 'about').map((p) => '/' + p.slug + '/'));
+test('已发布源文件、置顶顺序、目标域名与索引和 RSS 一致，关于页仍可直达', () => {
+	const home = boot(read('index.html'));
+	const index = JSON.parse(read(home.indexURL.slice(1)));
+	const count = checkPublication(loadContent(), home, index, read('rss.xml'));
+	console.log(`已核对 ${count} 篇文章及 RSS，目标站点 ${home.home.url}`);
 	assert.equal(boot(read('about/index.html')).open, 'about');
 });

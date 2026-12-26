@@ -89,8 +89,7 @@ html.reading #back-cover,
 .reader-home:hover {
 	background: rgba(255, 255, 255, 0.08);
 }
-.search-btn svg,
-.reader-home svg {
+.search-btn svg {
 	flex: none;
 	width: calc(22 * var(--u));
 	height: calc(22 * var(--u));
@@ -100,16 +99,14 @@ html.reading #back-cover,
 	stroke-linecap: round;
 }
 .reader-home {
+	justify-content: center;
+	min-width: 44px;
 	min-height: 44px;
 	line-height: 1.35;
 	font-family: var(--font-title);
 	font-size: 16px;
 	letter-spacing: 0.06em;
 	text-shadow: var(--text-shadow);
-}
-.reader-home svg {
-	stroke-linejoin: round;
-	filter: var(--ink-shadow);
 }
 .reader-home .home-label {
 	display: none;
@@ -583,7 +580,6 @@ html:not(.reading) .read-hint,
 	}
 	.reader-home {
 		font-size: 14px;
-		gap: 4px;
 		padding-inline: 6px;
 	}
 	.reader-home .back-label {

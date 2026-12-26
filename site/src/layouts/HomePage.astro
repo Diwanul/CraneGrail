@@ -28,7 +28,8 @@ const avatar = asset(config.avatar);
 // 原尺寸优先使用像素验证一致的无损版本。保留源图作后备，填充裁剪沿用原尺寸。
 const slides = await Promise.all(
 	config.cover.slides.map(async ({ image, body, source, zoom }) => {
-		const meta = asset(image)!;
+		const meta = asset(image);
+		if (!meta) throw new Error(`无法载入封面图「${image}」，请检查文件名和图片格式`);
 		const slide = { src: meta.src, body, source, zoom };
 		if (meta.format === 'svg') return slide;
 		const lossless = coverWebp[image];
@@ -160,18 +161,11 @@ const boot = {
 				</form>
 				{slides.length > 0 && (
 					<button class="reader-home side" id="back-cover" type="button" aria-label={t(UI.backToCover)} aria-keyshortcuts="Escape" {...trLabel(UI.backToCover)}>
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<path d="M4 17V5h16v12M4 14l4.5-4.5L13 14l2.5-2.5L20 16M4 20h16" />
-							<circle cx="15.5" cy="8.5" r="1" />
-						</svg>
 						<span class="back-label" {...tr(UI.backToCover)}>{t(UI.backToCover)}</span>
 						<span class="home-label" {...tr(UI.cover)}>{t(UI.cover)}</span>
 					</button>
 				)}
 				<button class="reader-home" id="reader-home" type="button" hidden={!open} aria-label={t(UI.back)} aria-keyshortcuts="Escape" {...trLabel(UI.back)}>
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<path d="M2.5 11 12 3l9.5 8M5 9v11h5v-6h4v6h5V9" />
-					</svg>
 					<span class="back-label" {...tr(UI.back)}>{t(UI.back)}</span>
 					<span class="home-label" {...tr(UI.home)}>{t(UI.home)}</span>
 				</button>

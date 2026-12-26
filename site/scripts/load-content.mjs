@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scanPosts } from './posts.mjs';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(SITE, '..');
@@ -155,7 +156,7 @@ export function resolveContentDir() {
 	if (env) {
 		const dir = path.resolve(REPO, env);
 		if (!fs.existsSync(dir)) throw new Error(`CONTENT_DIR 指向的目录不存在：${dir}`);
-		return { dir, isExample: false };
+		return { dir, isExample: dir === path.join(REPO, 'content.example') };
 	}
 	const real = path.join(REPO, 'content');
 	if (fs.existsSync(real)) return { dir: real, isExample: false };
@@ -233,26 +234,7 @@ function num(obj, key, def, min, max) {
 	obj[key] = Math.min(max, Math.max(min, v));
 }
 
-/** 从文章 frontmatter 里粗扫一遍 category，用于自动生成分类。 */
-function scanPostCategories(postsDir) {
-	const seen = [];
-	if (!fs.existsSync(postsDir)) return seen;
-	const walk = (d) => {
-		for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-			const p = path.join(d, e.name);
-			if (e.isDirectory()) walk(p);
-			else if (/\.mdx?$/.test(e.name)) {
-				const head = fs.readFileSync(p, 'utf8').split(/\r?\n---/)[0];
-				const m = head.match(/^category:\s*['"]?([^'"\r\n#]+?)['"]?\s*$/m);
-				if (m && !seen.includes(m[1])) seen.push(m[1]);
-			}
-		}
-	};
-	walk(postsDir);
-	return seen;
-}
-
-function normalize(cfg, contentDir) {
+function normalize(cfg, contentDir, published) {
 	const L = cfg.layout;
 	const D = DEFAULTS.layout;
 	num(L, 'bannerHeight', D.bannerHeight, 40, 200);
@@ -284,10 +266,10 @@ function normalize(cfg, contentDir) {
 	cfg.defaultLang = 'zh';
 
 	// 分类：all 是旧名字，等同 latest
-	const postsDir = path.join(contentDir, 'posts');
+	const used = new Set(published.map(({ data }) => data.category).filter((id) => typeof id === 'string' && id));
 	let cats = Array.isArray(cfg.categories)
 		? cfg.categories.filter((c) => isObj(c) && typeof c.id === 'string' && c.id)
-		: scanPostCategories(postsDir).map((id) => ({ id }));
+		: [...used].map((id) => ({ id }));
 	cats = cats.map((c) => {
 		const id = c.id === 'all' ? 'latest' : c.id;
 		return { id, label: loc(has(c.label) ? c.label : (SPECIAL[id] ?? id)), icon: c.icon ?? null };
@@ -303,7 +285,19 @@ function normalize(cfg, contentDir) {
 	cfg.categories = cats;
 	cfg.searchCategory = search;
 
-	cfg.pinned = Array.isArray(cfg.pinned) ? cfg.pinned.filter((s) => typeof s === 'string') : [];
+	for (const id of used) {
+		if (!cats.some((c) => c.id === id) || ['pinned', 'latest'].includes(id)) warn(`未配置文章分类「${id}」，已归入「其他」`);
+	}
+	const slugs = new Set(published.map((p) => p.slug));
+	const pinned = new Set();
+	for (const value of Array.isArray(cfg.pinned) ? cfg.pinned : []) {
+		const slug = typeof value === 'string' ? value.trim() : '';
+		if (!slug) continue;
+		if (!slugs.has(slug)) warn(`置顶「${slug}」没有对应的已发布文章，已忽略`);
+		else if (pinned.has(slug)) warn(`置顶「${slug}」重复，已保留第一项`);
+		else pinned.add(slug);
+	}
+	cfg.pinned = [...pinned];
 	// 空地址只在配置里占位，不生成链接、图标或动画位置。
 	const trimText = (value) => typeof value === 'string' ? value.trim() : '';
 	const links = Array.isArray(cfg.links) ? cfg.links : [];
@@ -336,10 +330,10 @@ function normalize(cfg, contentDir) {
 	delete cfg.clock; // 时钟已经换成了语言切换
 
 	// 引用到的资源必须在 assets/ 下，且确实存在
-	const checkAsset = (p, what) => {
+	const checkAsset = (p, what, favicon = false) => {
 		if (!p) return null;
 		const rel = String(p).replace(/^\.?\//, '');
-		if (!rel.startsWith('assets/') || rel.includes('\\') || rel.split('/').includes('..')) {
+		if (!rel.startsWith('assets/') || rel.includes('\\') || rel.split('/').some((part) => !part || part.startsWith('.'))) {
 			warn(`${what}「${p}」必须放在内容目录的 assets/ 下，已忽略`);
 			return null;
 		}
@@ -347,10 +341,17 @@ function normalize(cfg, contentDir) {
 			warn(`${what}「${p}」不存在，已忽略`);
 			return null;
 		}
+		if (!favicon && !/\.(png|jpe?g|webp|avif|gif|svg)$/i.test(rel)) {
+			warn(`${what}「${p}」不是支持的图片格式，已忽略`);
+			return null;
+		}
 		return rel;
 	};
 	cfg.avatar = checkAsset(cfg.avatar, '头像');
-	cfg.favicon = checkAsset(cfg.favicon, '图标');
+	cfg.favicon = checkAsset(cfg.favicon, '图标', true);
+	for (const c of [...cfg.categories, cfg.searchCategory, ...cfg.links]) {
+		if (typeof c.icon === 'string' && /^(?:\.?\/)?assets\//.test(c.icon)) c.icon = checkAsset(c.icon, '图标') ?? 'generic';
+	}
 	cfg.cover.slides = cfg.cover.slides
 		.map((s) => ({ ...s, image: checkAsset(s.image, '封面图') }))
 		.filter((s) => s.image);
@@ -402,28 +403,40 @@ function normalize(cfg, contentDir) {
 
 // ---------- 资源 ----------
 
-/**
- * 增量同步：只拷变了的文件，删掉源里已经没有的。
- * 不整个 rm 再 cp：dev server 开着的时候那样会让 Vite 瞬间看到文件全没了而报错。
- */
-function syncDir(src, dst) {
-	if (!fs.existsSync(src)) {
-		fs.rmSync(dst, { recursive: true, force: true });
-		return;
-	}
-	fs.mkdirSync(dst, { recursive: true });
-	const want = new Set(fs.readdirSync(src));
-	for (const name of fs.readdirSync(dst)) {
-		if (!want.has(name)) fs.rmSync(path.join(dst, name), { recursive: true, force: true });
-	}
-	for (const name of want) {
-		const s = path.join(src, name);
-		const d = path.join(dst, name);
-		const st = fs.statSync(s);
-		if (st.isDirectory()) syncDir(s, d);
-		else if (!fs.existsSync(d) || fs.statSync(d).mtimeMs < st.mtimeMs || fs.statSync(d).size !== st.size) {
-			fs.copyFileSync(s, d);
+/** 只同步配置实际使用的图片。用字节比较识别恢复备份、切换内容目录等同尺寸旧时间戳的替换。 */
+export function syncImages({ config, contentDir, posts: { published } }, dest = ASSETS_OUT) {
+	// 只属于草稿的分类会从导航栏隐藏，分类图片也不应进入打包目录。
+	const ordinary = new Set(config.categories.map((c) => c.id).filter((id) => !['pinned', 'latest'].includes(id)));
+	const visible = new Set(published.map(({ data }) => ordinary.has(data.category) ? data.category : 'other'));
+	if (!published.length || published.some((p) => p.slug !== 'about')) visible.add('latest');
+	if (config.pinned.length) visible.add('pinned');
+	const categories = config.categories.filter((c) => visible.has(c.id));
+	const aboutHead = !published.some((p) => p.slug === 'about') || published.some((p) => p.data.layout === 'about');
+	const images = new Set([
+		config.avatar,
+		...config.cover.slides.map((s) => s.image),
+		...config.friends.map((f) => f.avatar),
+		...[...categories, config.searchCategory, ...(aboutHead ? config.links : [])].map((c) => c.icon),
+	].filter((p) => typeof p === 'string' && p.startsWith('assets/')));
+	const keep = new Set([...images].map((p) => p.slice('assets/'.length)));
+	function prune(dir, prefix = '') {
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const rel = prefix + entry.name;
+			const file = path.join(dir, entry.name);
+			if (entry.isDirectory()) {
+				prune(file, rel + '/');
+				if (!fs.readdirSync(file).length) fs.rmdirSync(file);
+			} else if (!keep.has(rel) || entry.isSymbolicLink()) fs.unlinkSync(file);
 		}
+	}
+	fs.mkdirSync(dest, { recursive: true });
+	prune(dest);
+	for (const rel of keep) {
+		const file = path.join(dest, rel);
+		const bytes = fs.readFileSync(path.join(contentDir, 'assets', rel));
+		if (fs.existsSync(file) && bytes.equals(fs.readFileSync(file))) continue;
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, bytes);
 	}
 }
 
@@ -441,15 +454,16 @@ export function loadContent() {
 			throw new Error(`${file} 不是合法的 JSON：${e.message}`);
 		}
 	}
-	const config = normalize(merge(DEFAULTS, user), dir);
-	return { contentDir: dir, isExample, config, warnings: [...warnings] };
+	const posts = scanPosts(path.join(dir, 'posts'));
+	const config = normalize(merge(DEFAULTS, user), dir, posts.published);
+	return { contentDir: dir, isExample, config, posts, warnings: [...warnings] };
 }
 
 export function generate(content = loadContent(), covers = {}) {
 	const { contentDir, isExample, config, warnings: w } = content;
 
 	// assets/ 拷进 src/，让 Astro 能对封面图、头像做 webp 优化
-	syncDir(path.join(contentDir, 'assets'), ASSETS_OUT);
+	syncImages(content);
 
 	// favicon 不走图片管线，直接放 public/
 	fs.rmSync(PUBLIC_OUT, { recursive: true, force: true });
@@ -490,6 +504,8 @@ export default config;
 
 	const rel = path.relative(REPO, contentDir) || contentDir;
 	console.log(`  内容目录：${rel}${isExample ? '（示例内容——建一个 content/ 换成你自己的）' : ''}`);
+	const { published, drafts } = content.posts;
+	console.log(`  已检查 ${published.length} 个页面的文章地址，跳过 ${drafts} 篇草稿，有效置顶 ${config.pinned.length} 篇`);
 	for (const m of w) console.warn(`  ⚠️  ${m}`);
 	return { contentDir, isExample, config };
 }
@@ -501,7 +517,7 @@ export async function generateAll() {
 	const covers = await buildCovers(content.contentDir, SITE, content.config.cover.slides);
 	const r = generate(content, covers);
 	const { buildFonts } = await import('./build-fonts.mjs');
-	await buildFonts(r.contentDir, SITE, r.config.fonts, r.config);
+	await buildFonts(r.contentDir, SITE, r.config.fonts, r.config, content.posts.published);
 	return r;
 }
 

@@ -1,12 +1,12 @@
 import { isArticle } from '../../lib/post-rules';
 
-// 只保存位置。宽度或字号改变时优先回到原段落，正文结构变化时按全文进度恢复。
-type Position = { ratio: number; count: number; index: number; offset: number };
+// folds 按文档顺序用 0/1 记录折叠状态，不存正文，兼容只有滚动位置的旧记录。
+type Position = { ratio: number; count: number; index: number; offset: number; folds?: string };
 
 function load(key: string): Position | null {
 	try {
 		const p = JSON.parse(localStorage.getItem(key) ?? 'null');
-		if (p && Number.isFinite(p.ratio) && p.ratio > 0 && p.ratio <= 1) return p;
+		if (p && Number.isFinite(p.ratio) && p.ratio >= 0 && p.ratio <= 1) return p;
 	} catch {
 		// 浏览器禁用存储，或记录已损坏。
 	}
@@ -35,7 +35,7 @@ function capture(box: HTMLElement, blocks: HTMLCollection, max: number): Positio
 function restore(box: HTMLElement, blocks: HTMLCollection, p: Position) {
 	const max = box.scrollHeight - box.clientHeight;
 	const { index, offset } = p;
-	if (p.ratio === 1 || p.count !== blocks.length || !Number.isInteger(index) || index < -1 || index >= blocks.length ||
+	if (p.ratio === 0 || p.ratio === 1 || p.count !== blocks.length || !Number.isInteger(index) || index < -1 || index >= blocks.length ||
 		!Number.isFinite(offset) || offset < 0 || offset > 1) {
 		box.scrollTop = p.ratio * max;
 		return;
@@ -52,6 +52,16 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 	const key = slug && isArticle(slug) ? 'reading:v1:' + slug : null;
 	const blocks = doc.querySelector('.doc-body')!.children;
 	const saved = key && !location.hash ? load(key) : null;
+	const folds = [...doc.querySelectorAll<HTMLDetailsElement>('.doc-body details')];
+	const mask = () => folds.map((el) => el.open && !el.classList.contains('closing') ? '1' : '0').join('');
+	const defaults = mask();
+	// 在测量和构建目录之前恢复，包含嵌套折叠块，也记住用户收起的默认展开块。
+	if (saved?.count === blocks.length && typeof saved.folds === 'string' &&
+		saved.folds.length === folds.length && /^[01]+$/.test(saved.folds)) {
+		const states = saved.folds;
+		folds.forEach((fold, i) => { fold.open = states[i] === '1'; });
+	}
+	let lastFolds = mask();
 	const controller = new AbortController();
 	const { signal } = controller;
 	let timer = 0;
@@ -86,14 +96,18 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 
 	function save() {
 		clearTimeout(timer);
-		if (!key || (timer === 0 && box.scrollTop === last)) return;
+		const current = mask();
+		if (!key || (timer === 0 && box.scrollTop === last && current === lastFolds)) return;
 		timer = 0;
 		last = box.scrollTop;
+		lastFolds = current;
 		const max = box.scrollHeight - box.clientHeight;
-		if (max <= 0) return;
 		try {
-			if (box.scrollTop <= 0) localStorage.removeItem(key);
-			else localStorage.setItem(key, JSON.stringify(capture(box, blocks, max)));
+			if (box.scrollTop <= 0 && current === defaults) localStorage.removeItem(key);
+			else {
+				const p = box.scrollTop > 0 && max > 0 ? capture(box, blocks, max) : { ratio: 0, count: blocks.length };
+				localStorage.setItem(key, JSON.stringify({ ...p, folds: current || undefined }));
+			}
 		} catch {
 			// 无存储权限或配额不足时，继续正常阅读。
 		}
@@ -121,11 +135,20 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 		if (event.target instanceof HTMLImageElement) refresh();
 	}, { capture: true, signal });
 	if (key) {
-		restart.addEventListener('click', () => {
+		function takeOver() {
 			moved = true;
 			observer.disconnect();
 			updateRestart();
 			box.style.overflowAnchor = '';
+		}
+		doc.addEventListener('toggle', (e) => {
+			if (!(e.target instanceof HTMLDetailsElement) || mask() === lastFolds) return;
+			takeOver();
+			clearTimeout(timer);
+			timer = window.setTimeout(save, 250);
+		}, { capture: true, signal });
+		restart.addEventListener('click', () => {
+			takeOver();
 			box.scrollTop = 0;
 			save();
 			box.focus({ preventScroll: true });
@@ -133,10 +156,7 @@ export function rememberPosition(box: HTMLElement, doc: HTMLElement, reflow: () 
 		box.addEventListener('scroll', () => {
 			if (box.scrollTop === last) return;
 			if (saved && !moved && resized()) return resume();
-			moved = true;
-			observer.disconnect();
-			updateRestart();
-			box.style.overflowAnchor = '';
+			takeOver();
 			last = box.scrollTop;
 			clearTimeout(timer);
 			timer = window.setTimeout(save, 250);

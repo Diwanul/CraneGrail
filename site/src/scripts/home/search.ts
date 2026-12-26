@@ -74,16 +74,19 @@ export function restoreSearch() {
 	fillSearch(S.query);
 }
 
-export function bindSearch(returnHome: () => Promise<boolean>) {
-	async function submitSearch() {
+export function showSearch(query: string) {
+	S.query = sInput.value = query;
+	fillSearch(query);
+	S.selBy.search = 0;
+	closeSearch();
+	showResults();
+}
+
+export function bindSearch(submit: (query: string) => Promise<void>) {
+	function submitSearch() {
 		const q = sInput.value.trim();
 		if (!q || S.stage !== 'home' || S.entering) return;
-		if (!(await returnHome())) return;
-		S.query = q;
-		fillSearch(q);
-		S.selBy.search = 0;
-		closeSearch();
-		showResults();
+		void submit(q);
 	}
 
 	$('#search-close').addEventListener('click', closeSearch);

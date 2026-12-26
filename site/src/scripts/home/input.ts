@@ -136,6 +136,10 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 	addEventListener(
 		'wheel',
 		(e) => {
+			if (e.ctrlKey || e.metaKey) {
+				wheelAcc = 0;
+				return;
+			}
 			if (reading || readBusy) return; // 阅读时滚轮用来滚正文
 			const now = performance.now();
 			if (now - wheelAt > 280) wheelAcc = 0;
@@ -165,22 +169,25 @@ export function bindInput(enterHome: () => void, backToCover: () => void) {
 	);
 
 	// 触屏：上滑 = 下一篇 / 进主页，左右滑 = 切分类（封面上左右滑 = 切幻灯片）
-	let tx = 0;
-	let ty = 0;
+	let start: Touch | undefined;
 	addEventListener(
 		'touchstart',
 		(e) => {
-			tx = e.touches[0].clientX;
-			ty = e.touches[0].clientY;
+			start = e.touches.length === 1 ? e.touches[0] : undefined;
 		},
 		{ passive: true },
 	);
+	addEventListener('touchcancel', () => { start = undefined; }, { passive: true });
 	addEventListener(
 		'touchend',
 		(e) => {
-			if (reading || readBusy) return;
-			const dx = e.changedTouches[0].clientX - tx;
-			const dy = e.changedTouches[0].clientY - ty;
+			const first = start;
+			start = undefined;
+			const end = e.changedTouches[0];
+			if (!first || !end || first.identifier !== end.identifier || e.touches.length || e.changedTouches.length !== 1 ||
+				reading || readBusy || (window.visualViewport?.scale ?? 1) > 1) return;
+			const dx = end.clientX - first.clientX;
+			const dy = end.clientY - first.clientY;
 			if (Math.max(Math.abs(dx), Math.abs(dy)) < 36) return;
 			const horiz = Math.abs(dx) > Math.abs(dy);
 			if (S.stage === 'cover') {

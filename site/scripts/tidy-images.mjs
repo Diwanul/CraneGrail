@@ -3,9 +3,8 @@
 // Astro 构建时本来就会生成优化过的 webp，这里瘦的是**源文件**。
 //
 //   npm run tidy            只体检，报告能省多少，不改任何文件
-//   npm run tidy -- --write 真的改（原地覆盖）
-//
-// 注意：.assets 里的图已经是从相册/原始文件复制过来的副本，覆盖它不影响你的原图。
+//   npm run tidy -- --write 只覆盖 posts/ 下 *.assets/ 中的文章配图副本。操作前请备份。
+// 永远不改站点封面、头像和图标，展示用的小图由构建生成。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,28 +15,26 @@ import { loadContent } from './load-content.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BLOG_DIR = path.resolve(HERE, '..', '..');
 const { contentDir } = loadContent();
-// 只瘦内容目录里的图（文章配图 + 封面/头像），代码里的图不动
-const SCAN_DIRS = [path.join(contentDir, 'posts'), path.join(contentDir, 'assets')];
 
-const MAX_WIDTH = 2400; // 再大对网页毫无意义
+const MAX_WIDTH = 2400;
 const JPEG_QUALITY = 82;
 const EXTS = new Set(['.jpg', '.jpeg', '.png']);
 
 const WRITE = process.argv.includes('--write');
 
-function walk(dir, out = []) {
+function walk(dir, out = [], inAssets = false) {
 	if (!fs.existsSync(dir)) return out;
 	for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
 		const p = path.join(dir, e.name);
-		if (e.isDirectory()) walk(p, out);
-		else if (EXTS.has(path.extname(e.name).toLowerCase())) out.push(p);
+		if (e.isDirectory()) walk(p, out, inAssets || e.name.endsWith('.assets'));
+		else if (inAssets && e.isFile() && EXTS.has(path.extname(e.name).toLowerCase())) out.push(p);
 	}
 	return out;
 }
 
-const files = SCAN_DIRS.flatMap((d) => walk(d));
+const files = walk(path.join(contentDir, 'posts'));
 if (files.length === 0) {
-	console.log('没找到可处理的图片。');
+	console.log('没有可处理的文章配图。封面、头像和图标始终保留原图。');
 	process.exit(0);
 }
 
@@ -46,7 +43,9 @@ let touched = 0;
 const kb = (n) => `${(n / 1024).toFixed(0)}kB`;
 
 for (const file of files) {
-	const before = fs.statSync(file).size;
+	const { size: before, nlink } = fs.statSync(file);
+	// 硬链接可能与站点原图共用同一个文件。
+	if (nlink > 1) continue;
 	const ext = path.extname(file).toLowerCase();
 
 	let pipeline;
@@ -54,7 +53,8 @@ for (const file of files) {
 		const img = sharp(file);
 		const meta = await img.metadata();
 		const needResize = (meta.width ?? 0) > MAX_WIDTH;
-		pipeline = needResize ? img.resize({ width: MAX_WIDTH, withoutEnlargement: true }) : img;
+		pipeline = img.autoOrient();
+		if (needResize) pipeline.resize({ width: MAX_WIDTH, withoutEnlargement: true });
 		pipeline = ext === '.png' ? pipeline.png({ compressionLevel: 9 }) : pipeline.jpeg({ quality: JPEG_QUALITY, mozjpeg: true });
 	} catch (err) {
 		console.log(`  跳过（读不出来）${path.relative(BLOG_DIR, file)}: ${err.message}`);

@@ -45,6 +45,7 @@ export class Reader {
 		private span: () => [number, number],
 		private reduce = false,
 	) {
+		if (location.hash) this.revealTarget(location.hash);
 		this.build();
 		this.scroller.addEventListener('scroll', this.onScroll, { passive: true });
 		this.doc.addEventListener('click', this.onAnchor);
@@ -98,7 +99,30 @@ export class Reader {
 			det.classList.remove('closing');
 			det.open = false;
 		}
-		this.build();
+		if (this.doc.isConnected) this.build();
+	}
+
+	/** 先展开所有祖先，再测量锚点和目录。原生直达和文内点击共用同一逻辑。 */
+	private revealTarget(hash: string) {
+		let id;
+		try {
+			id = decodeURIComponent(hash.slice(1));
+		} catch {
+			return null;
+		}
+		const el = id && document.getElementById(id);
+		if (!el || !this.doc.contains(el)) return null;
+		let changed = false;
+		for (let p = el.parentElement; p && p !== this.doc; p = p.parentElement) {
+			if (!(p instanceof HTMLDetailsElement)) continue;
+			const body = p.querySelector(':scope > .fold-body');
+			if (p.open && !p.classList.contains('closing') && !body?.getAnimations().length) continue;
+			body?.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+			p.classList.remove('closing');
+			p.open = true;
+			changed = true;
+		}
+		return { el, changed };
 	}
 
 	/**
@@ -109,9 +133,10 @@ export class Reader {
 		const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
 		if (!a || !this.doc.contains(a)) return;
 		e.preventDefault();
-		const id = decodeURIComponent(a.getAttribute('href')!.slice(1));
-		const el = id ? document.getElementById(id) : null;
-		if (!el || !this.doc.contains(el)) return;
+		const target = this.revealTarget(a.getAttribute('href')!);
+		if (!target) return;
+		const { el, changed } = target;
+		if (changed) this.build();
 		this.scrollTo(el, 'center');
 		// 落点闪一下，告诉读者跳到了哪
 		el.animate([{ backgroundColor: 'rgba(255, 255, 255, 0.16)' }, { backgroundColor: 'rgba(255, 255, 255, 0)' }], { duration: 1400, easing: 'ease-out' });

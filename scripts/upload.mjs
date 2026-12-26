@@ -21,12 +21,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadContent } from '../site/scripts/load-content.mjs';
+import { checkTarget, verifyDeployment } from '../site/scripts/release-check.mjs';
 import { capture, die, DIST, have, NPM, run, SITE, WIN } from './lib.mjs';
 
 const argv = new Set(process.argv.slice(2));
 const dryRun = argv.has('--dry-run');
 
-const { isExample, contentDir, config } = loadContent();
+let content;
+try {
+	content = loadContent();
+} catch (err) {
+	die('✗ ' + err.message);
+}
+const { isExample, contentDir, config } = content;
 if (isExample && !dryRun) die('✗ 现在用的是示例内容（content.example/），不能上传。建一个 content/ 或设 CONTENT_DIR。');
 
 const up = config.upload;
@@ -45,6 +52,13 @@ if (up && !PROVIDERS[up.provider]) {
 console.log(`\n▶ 内容目录：${path.relative(process.cwd(), contentDir) || contentDir}`);
 console.log(`  站点地址：${config.site.url}`);
 if (up) console.log(`  上传目标：${up.provider} / ${up.staticWebApp ?? '?'} / ${up.environment}`);
+if (up) {
+	try {
+		checkTarget(config.site.url, { expectedHost: up.expectedHost });
+	} catch (err) {
+		die('✗ ' + err.message);
+	}
+}
 
 // ---------- 检查 + 构建 ----------
 
@@ -67,6 +81,7 @@ const pages = [];
 	}
 })(DIST);
 console.log(`\n  产物：${pages.length} 个页面`);
+if ((await run(NPM, ['run', 'test:dist'], { cwd: SITE })).status !== 0) die('\n✗ 发布产物校验失败，已中止上传');
 
 if (dryRun) {
 	console.log('\n✅ --dry-run：构建通过，未上传。本地看效果：node scripts/preview.mjs --dist\n');
@@ -81,6 +96,22 @@ async function azureSwa(t) {
 	if (!t.resourceGroup || !t.staticWebApp) die('✗ upload 缺 resourceGroup 或 staticWebApp');
 
 	let token = process.env.SWA_TOKEN;
+	if (t.environment === 'production') {
+		const raw = have('az') && capture('az', [
+			'staticwebapp', 'show', '--name', t.staticWebApp, '-g', t.resourceGroup,
+			'--query', '[defaultHostname,customDomains]', '-o', 'json', '--only-show-errors',
+		]);
+		if (raw) {
+			try {
+				const [hostname, domains] = JSON.parse(raw);
+				checkTarget(config.site.url, { hosts: [hostname, ...(domains ?? [])] });
+				console.log('  目标应用的域名绑定已核对');
+			} catch (err) {
+				die('✗ ' + err.message);
+			}
+		} else if (!token) die('✗ 无法核对 Azure 应用和站点域名，请检查 az 登录状态和上传目标');
+		else if (!t.expectedHost) console.warn('  ⚠️  仅使用 SWA_TOKEN，无法查询域名绑定。可配置 upload.expectedHost 核对目标域名。');
+	}
 	if (token) console.log('\n  令牌来源：环境变量 SWA_TOKEN');
 	else {
 		if (!have('az')) {
@@ -109,8 +140,16 @@ async function azureSwa(t) {
 		{ env: { ...process.env, SWA_CLI_DEPLOYMENT_TOKEN: token } },
 	);
 	if (r.status !== 0) diagnose(r);
-	const url = (r.out.match(/https:\/\/\S+azurestaticapps\.net\S*/) ?? [])[0];
-	console.log(`\n✅ 已上传${url ? `：${url}` : ''}\n`);
+	const url = (r.out + '\n' + r.err).match(/https:\/\/[\w.-]+\.azurestaticapps\.net\b/i)?.[0];
+	const origin = t.environment === 'production' ? config.site.url : url;
+	if (!origin) die('✗ 已上传，但未获得 Azure 预览环境的网址，无法核对上线结果');
+	console.log(`\n  已上传，正在验证 ${origin}`);
+	try {
+		await verifyDeployment(origin, DIST);
+	} catch (err) {
+		die(`✗ 部署命令已成功，线上校验未通过：${err.message}。请检查域名、缓存和部署状态。`);
+	}
+	console.log(`\n✅ 已上线并验证首页、文章、索引和 RSS  ${origin}\n`);
 }
 
 // 把报错翻译成「下一步该干什么」。没匹配上就原样把输出末尾交回去。

@@ -47,7 +47,8 @@ layout: about                                  # 可选，about 版式（卷首�
 ```
 
 - 主页文章卡片显示标题、简介和日期。插图直接写在正文里，例如 `![图片说明](./my-post.assets/pic.png)`。
-- **置顶**在 `site.json` 的 `pinned` 中填写文章 slug，顺序即「置顶」分类的展示顺序。
+- 文章网址默认由文件路径生成。标点不同的文件名可能得到同一个网址，构建时会列出冲突的源文件。可在其中一篇的 frontmatter 里指定独立的 `slug`，例如 `slug: my-post-2`。
+- **置顶**在 `site.json` 的 `pinned` 中填写文章 slug，按首次出现的顺序展示。重复项和无效项会跳过并提示。
 - 还没有发布文章的分类会自动隐藏。草稿和失效的置顶地址都不计入篇数。
 - `posts/about.md` 保留在原分类、搜索和头像入口里，更新它不会出现在「最新」和 RSS 里。
 
@@ -62,8 +63,8 @@ npm run dev                     # 只起 Astro dev（不监听 site.json，推�
 npm run check                   # 类型 / frontmatter 检查（upload 会自动先跑）
 npm run build                   # 只构建，产物在 dist/
 
-npm run tidy                    # 图片体检：报告哪些源图太大、能省多少，不改文件
-npm run tidy -- --write         # 真的压缩（超过 2400px 缩到 2400px，重编码 jpg）
+npm run tidy                    # 只检查 posts/ 下 *.assets/ 中的配图，保留站点封面、头像和图标
+npm run tidy -- --write         # 覆盖值得压缩的配图副本，可能缩到 2400px 宽并重编码，请先备份
 ```
 
 在仓库根目录还可以：
@@ -93,10 +94,10 @@ node scripts/upload.mjs --dry-run   # 不上传
 而不是绝对路径（`/Users/...` 或 `C:\...`）。Typora 勾了"优先使用相对路径"就不会出这个问题。
 
 **改了文章但线上没变？**
-`node scripts/upload.mjs` 是「检查 + 构建 + 上传」，全部跑完才会变；中途失败会打印诊断。
+先用 `node scripts/upload.mjs --dry-run` 检查构建产物和 RSS。移除 `--dry-run` 后会上传，并验证线上首页、索引、文章和 RSS。若提示已上传但未通过验证，先核对部署域名和缓存。
 
 **文章不想发但想先存着？**
-frontmatter 写 `draft: true`，或者放在内容目录的 `posts/` 外面。正式发布时移除草稿标记。
+在 frontmatter 写 `draft: true`，草稿可以暂不填日期。构建会跳过正文和仅由草稿引用的配图，自动分类也会忽略草稿。正式发布时补齐标题和 `pubDate`，移除草稿标记。
 
 ## 折叠块
 

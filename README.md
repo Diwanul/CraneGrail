@@ -112,9 +112,11 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 | 关于 | Tab 选中头像后按 Enter | 主页上点 banner 中间的头像 |
 | 回封面 | Esc | 点主页右上角的「封面」 |
 
-刷新、浏览器后退、从文章页返回都直接回到原来的章节和选中项，不重放封面。
+鼠标停在封面台词或出处上时暂停自动换图，移开后重新计时。手动切图仍然有效。浏览器缩放和双指手势不会触发站内翻页。
 
-同一浏览器会分别记住每篇文章的阅读位置。重新打开时优先回到上次读到的段落。上次已读完的文章会在进度线左下方显示「从头读」，点击或滚回文首即可清除该篇进度。带章节锚点的链接优先打开指定位置。
+刷新、浏览器后退、从文章页返回都直接回到原来的章节和选中项，不重放封面。旧标签页的文章索引失效时会自动打开新版主页。临时网络错误可重试，已提交的搜索词会保留。
+
+同一浏览器会分别记住每篇文章的阅读位置和折叠块开合状态。重新打开时优先回到上次读到的段落。上次已读完的文章会在进度线左下方显示「从头读」，点击或滚回文首即可清除该篇滚动进度。带章节锚点的链接优先打开指定位置，并展开包住目标的折叠块。
 
 文章加载慢时可以按 Esc 或点「取消」，也可以通过「直接打开」使用普通链接。加载失败后可重试。即使 JavaScript 不可用，首页仍有文章列表，文章页仍可阅读并返回主页。开启系统的「减弱动态效果」后，封面只手动切换。
 
@@ -125,11 +127,11 @@ node scripts/preview.mjs            # http://127.0.0.1:4321，改内容自动刷
 ```bash
 npm run new       # 新建文章：建骨架 + 图片目录，并用 Typora 打开
 npm run check     # 类型与 frontmatter 检查
-npm test          # 检查内容配置、字体、无损图片和 RSS 链接
+npm test          # 检查配置、草稿隔离、图片、字体、RSS 和发布流程
 npm run build     # 读内容 + 构建 + 生成 CSP
 npm run test:dist # 构建后检查分类、索引版本、文章页和 RSS
 npm run test:browser # 构建后在本机 Chrome 测试导航、异常恢复和不同尺寸的阅读界面
-npm run tidy      # 源图体检（加 -- --write 才真的压缩）
+npm run tidy      # 只检查文章 .assets/ 中的配图，加 -- --write 会覆盖这些副本
 ```
 
 浏览器测试直接使用本地构建产物和生成的 CSP，无需启动服务。默认使用已安装的 Chrome，其他 Chromium 浏览器可用环境变量 `CHROME_PATH` 指定可执行文件，或用 `CHROME_CHANNEL` 指定通道，例如 `msedge`。
@@ -139,15 +141,18 @@ npm run tidy      # 源图体检（加 -- --write 才真的压缩）
 ```bash
 node scripts/preview.mjs            # 开发预览
 node scripts/preview.mjs --dist     # 完整构建后预览产物，Astro 本地预览不加载 Azure 的响应头
-node scripts/upload.mjs --dry-run   # 只检查和构建，不上传
-node scripts/upload.mjs             # 检查 + 构建 + 上传
+node scripts/upload.mjs --dry-run   # 本地检查、构建、校验产物，不上传
+node scripts/upload.mjs             # 通过本地校验后上传，并验证线上结果
 ```
 
 ## 部署
 
 产物是纯静态文件（`site/dist/`），可以放在任何静态托管上。
-`upload.mjs` 内置了 Azure Static Web Apps 的上传：目标写在 `site.json` 的 `upload` 里，
-部署令牌运行时从 `az` 现取（或读环境变量 `SWA_TOKEN`），不落盘。
+`upload.mjs` 从 `site.json` 的 `upload` 读取 Azure Static Web Apps 目标，运行时从 `az` 取部署令牌或读取环境变量 `SWA_TOKEN`，不落盘。
+
+每次上传和演练都会执行 `test:dist`，用已发布的源文件核对索引、文章页和 RSS。单独运行产物测试时，请沿用构建时的 `CONTENT_DIR`。
+
+正式上传前，脚本会查询目标应用绑定的域名并核对 `site.url`。仅用令牌且无法查询 Azure 时，建议在 `upload.expectedHost` 填写目标域名，不带协议和路径。上传后，脚本会重试检查首页、索引、一篇文章（无文章时检查关于页）和 RSS。若上传成功但线上校验失败，请先检查域名和缓存。
 
 CSP 写在 `dist/staticwebapp.config.json` 里。Astro 会把小脚本自动内联，所以哈希必须在构建之后计算：
 **用 `npm run build`，别单独跑 `astro build` 就去部署。** 换别的托管时，把这份配置里的响应头搬过去即可。

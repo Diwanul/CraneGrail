@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from 'yaml';
+import { scanPosts } from './posts.mjs';
 
 const ROLES = [
 	{ key: 'titleZh', family: 'Site Title ZH', test: (n) => /(yongle|永乐)/i.test(n) && /(^|[^a-z])m([^a-z]|$)|m简|m\.|_m|-m|medium/i.test(n) },
@@ -41,7 +41,7 @@ function walk(dir, out = []) {
 }
 
 // 只把封面、导航、标题和简介用到的字放入首屏字体。其余字形仍从同一份原文件生成。
-function charsets(contentDir, siteDir, config) {
+function charsets(published, siteDir, config) {
 	const common = '，。、；：？！“”‘’（）《》〈〉【】—…·～　©→←↑↓年月日' +
 		Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32)).join('');
 	const title = new Set(common);
@@ -62,12 +62,7 @@ function charsets(contentDir, siteDir, config) {
 	add(body, JSON.stringify([config?.cover?.slides, config?.copyright, config?.site?.author]));
 	add(all, JSON.stringify([config?.site, config?.about, config?.links]));
 	for (const { name, description } of config?.friends ?? []) add(all, JSON.stringify([name, description]));
-	for (const f of walk(path.join(contentDir, 'posts'))) {
-		if (!/\.mdx?$/i.test(f)) continue;
-		const source = fs.readFileSync(f, 'utf8');
-		const yaml = source.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
-		const post = yaml ? parse(yaml) : null;
-		if (post?.draft === true) continue;
+	for (const { source, data: post } of published) {
 		add(title, post?.title);
 		// 正文标题也用于目录。常见标题和折叠块直接进标题集，其他写法仍由补充字库覆盖。
 		for (const [, label] of source.matchAll(/^[ \t]{0,3}(?:#{1,6}[ \t]+|:::fold\[)(.+)$/gm)) add(title, label);
@@ -98,7 +93,7 @@ function unicodeRange(text) {
 /**
  * @returns 生成了哪些角色（给 CSS 变量用）
  */
-export async function buildFonts(contentDir, siteDir, cfg = {}, config) {
+export async function buildFonts(contentDir, siteDir, cfg = {}, config, published) {
 	const outDir = path.join(siteDir, 'public', 'site-fonts');
 	const cssFile = path.join(siteDir, 'src', 'styles', 'fonts.generated.css');
 	const files = walk(path.join(contentDir, 'assets', 'fonts')).filter((f) => EXT.test(f));
@@ -124,7 +119,7 @@ export async function buildFonts(contentDir, siteDir, cfg = {}, config) {
 	}
 	const cache = {};
 	const deps = digest(fs.readFileSync(path.join(siteDir, 'package-lock.json')));
-	const chars = Object.keys(found).length ? charsets(contentDir, siteDir, config) : {};
+	const chars = Object.keys(found).length ? charsets(published ?? scanPosts(path.join(contentDir, 'posts')).published, siteDir, config) : {};
 	const urls = {};
 	async function subset(role, src, source, hash) {
 		const keep = chars[role];

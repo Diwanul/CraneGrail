@@ -11,9 +11,10 @@ const template = $<HTMLTemplateElement>('#post-card');
 const groups = new Map<string, Entry[]>();
 const pins = new Set<string>();
 let searchable: Entry[] = [];
-let pending: Promise<boolean> | undefined;
+type CatalogResult = boolean | 'expired';
+let pending: Promise<CatalogResult> | undefined;
 
-async function load(signal?: AbortSignal) {
+async function load(signal?: AbortSignal): Promise<CatalogResult> {
 	const controller = new AbortController();
 	const abort = () => controller.abort();
 	const timer = window.setTimeout(abort, 15000);
@@ -21,6 +22,7 @@ async function load(signal?: AbortSignal) {
 	let data: PostIndex;
 	try {
 		const response = await fetch(boot.indexURL, { signal: controller.signal });
+		if (response.status === 404 || response.status === 410) return controller.signal.aborted ? false : 'expired';
 		if (!response.ok) throw new Error('文章索引加载失败');
 		data = await response.json();
 	} finally {
@@ -45,7 +47,7 @@ async function load(signal?: AbortSignal) {
 
 export function loadCatalog(signal?: AbortSignal) {
 	if (pending) return pending;
-	const request: Promise<boolean> = load(signal).catch(() => {
+	const request: Promise<CatalogResult> = load(signal).catch(() => {
 		if (pending === request) pending = undefined;
 		return false;
 	});

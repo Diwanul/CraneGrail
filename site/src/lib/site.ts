@@ -12,9 +12,9 @@ import type { Lang, Loc } from './config-types';
 export const lang: Lang = config.defaultLang;
 export const t = (v: Loc, l: Lang = lang) => v[l];
 
-// 内容目录的 assets/ 在构建前被拷进 src/content-assets/，这里让 Astro 图片管线接管它们
+// 此处只含 syncImages 校验过的图片。匹配所有大小写（如 .JpG），由 Astro 读取原格式。
 const files = import.meta.glob<{ default: ImageMetadata }>(
-	'../content-assets/**/*.{png,jpg,jpeg,webp,avif,gif,svg}',
+	'../content-assets/**/*',
 	{ eager: true },
 );
 
